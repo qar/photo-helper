@@ -5,6 +5,7 @@ import SwiftUI
 final class Organizer {
     let engine = LibraryEngine()
     let approval = ReviewApproval()
+    let duplicates = DuplicateReviewModel()
     private(set) var authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
     private(set) var albums: [AlbumInfo] = []
     private(set) var libraryCount = 0
@@ -36,6 +37,7 @@ final class Organizer {
         guard authorization == .authorized else {
             pause()
             approval.cancel()
+            duplicates.clear()
             albums = []; counts = [:]; recent = []; libraryCount = 0; progress = nil; statusText = nil; loading = false
             return
         }

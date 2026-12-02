@@ -19,11 +19,16 @@ struct PhotoHelperApp: App {
                         Task { await organizer.refresh(); await access.refresh() }
                     } else if next == .background {
                         organizer.pause()
+                        organizer.duplicates.pause()
                         organizer.approval.cancel()
                     }
                 }
                 .onChange(of: access.status) { _, status in
-                    if !status.allowsOrganizing { organizer.pause(); organizer.approval.cancel() }
+                    if !status.allowsOrganizing {
+                        organizer.pause()
+                        organizer.duplicates.pause()
+                        organizer.approval.cancel()
+                    }
                 }
         }
     }

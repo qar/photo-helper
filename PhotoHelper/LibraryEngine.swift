@@ -192,6 +192,12 @@ actor LibraryEngine {
     }
 
     private func store(for targets: Set<String>) throws -> ReviewIndex {
+        let index = try localIndex()
+        try index.useScope("vision2:" + targets.sorted().joined(separator: "\n"))
+        return index
+    }
+
+    func localIndex() throws -> ReviewIndex {
         if index == nil {
             let directory = try FileManager.default.url(for: .applicationSupportDirectory,
                                                        in: .userDomainMask, appropriateFor: nil, create: true)
@@ -203,7 +209,6 @@ actor LibraryEngine {
             try? excluded.setResourceValues(resource)
         }
         guard let index else { throw LibraryProblem.unavailable }
-        try index.useScope("vision2:" + targets.sorted().joined(separator: "\n"))
         return index
     }
 }
