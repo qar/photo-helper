@@ -1,0 +1,512 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0FF3FB8B5CA248F025249495 /* AlbumReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D15D0C238B66798E1C026E2 /* AlbumReview.swift */; };
+		22A469560FE69400EF45FE8F /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 269CE3DAEB97E47C471BF6B5 /* LibraryView.swift */; };
+		31D3F827C25733CA5EF5E63C /* StoreKitClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 664565967E29C70C22F76B41 /* StoreKitClientTests.swift */; };
+		461C5832EC991ED430304EB9 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = C47AE935F39870A7C7D02768 /* libsqlite3.tbd */; };
+		5605FF0CACA6A91951DE1729 /* LibraryEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BA01DF515AE4EFA2EE0A21C /* LibraryEngine.swift */; };
+		5ED5B7A58461E508C301F9D8 /* AccessPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2547313565074C3EBC7559D6 /* AccessPolicy.swift */; };
+		6BFFF5ECB8246A1668301BC3 /* AccessView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 644A9E90CE013BD344CE8302 /* AccessView.swift */; };
+		70F1A861B8C7C76E04A965F4 /* ReviewApproval.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99B568D0F38CD8D087EC60A6 /* ReviewApproval.swift */; };
+		7AAFA089C7CC724032D6729D /* ThumbnailRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01C53D7B0E640353ABFBEDC0 /* ThumbnailRequest.swift */; };
+		7F75B7C6B0FBBFD53DE1C04D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 84A79EFCEA029EFB9BCBB148 /* Assets.xcassets */; };
+		828C697B9BB92C18254DB683 /* StoreKitClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 018DBBFA62FA8450D7EFDD81 /* StoreKitClient.swift */; };
+		B2800730DC521980267685FE /* ReviewIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 040FBD3C8F5CC42E81E4902D /* ReviewIndex.swift */; };
+		BA56B1B2DC5D7B74B0814370 /* PhotoHelperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8B9D53C2E9070D8372FDDCE /* PhotoHelperTests.swift */; };
+		BC0AB5F2F752CE7244474FF5 /* Organizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CBB444FB9D7B5F5E26431FF /* Organizer.swift */; };
+		C6911094B0150CEBD4EFF55F /* PhotoHelperApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D0596055371679BFBC44550 /* PhotoHelperApp.swift */; };
+		D58DDB28433762E292ED84F8 /* PhotoTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9BB28FCC64E8CDC17409689 /* PhotoTile.swift */; };
+		D6909653B4B2A8E3138D7228 /* PhotoHelper.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 36D20078C49D48B270AF4670 /* PhotoHelper.storekit */; };
+		D900B76B16087A5EECEEB62C /* PhotosIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2F2CDBE682026BF9551BAE9 /* PhotosIntegrationTests.swift */; };
+		F66F8E185F38C563F87B151F /* AccessStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 868438CA3739F36BD47181EA /* AccessStore.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		2E52D608504D4D8FC1B3873B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B52CFFFDE73A232E9D2BE200 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E9AB8032EFF7A221064E7E96;
+			remoteInfo = PhotoHelper;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		018DBBFA62FA8450D7EFDD81 /* StoreKitClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreKitClient.swift; sourceTree = "<group>"; };
+		01C53D7B0E640353ABFBEDC0 /* ThumbnailRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailRequest.swift; sourceTree = "<group>"; };
+		040FBD3C8F5CC42E81E4902D /* ReviewIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewIndex.swift; sourceTree = "<group>"; };
+		0BA01DF515AE4EFA2EE0A21C /* LibraryEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryEngine.swift; sourceTree = "<group>"; };
+		2547313565074C3EBC7559D6 /* AccessPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessPolicy.swift; sourceTree = "<group>"; };
+		269CE3DAEB97E47C471BF6B5 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+		2CBB444FB9D7B5F5E26431FF /* Organizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Organizer.swift; sourceTree = "<group>"; };
+		2D0596055371679BFBC44550 /* PhotoHelperApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoHelperApp.swift; sourceTree = "<group>"; };
+		36D20078C49D48B270AF4670 /* PhotoHelper.storekit */ = {isa = PBXFileReference; path = PhotoHelper.storekit; sourceTree = "<group>"; };
+		4C47B2BFB74FD53FB0252105 /* PhotoHelperTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PhotoHelperTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4DAF0611D2AE642DD6006EF1 /* Development.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Development.entitlements; sourceTree = "<group>"; };
+		644A9E90CE013BD344CE8302 /* AccessView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessView.swift; sourceTree = "<group>"; };
+		664565967E29C70C22F76B41 /* StoreKitClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreKitClientTests.swift; sourceTree = "<group>"; };
+		84A79EFCEA029EFB9BCBB148 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		868438CA3739F36BD47181EA /* AccessStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessStore.swift; sourceTree = "<group>"; };
+		8D15D0C238B66798E1C026E2 /* AlbumReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumReview.swift; sourceTree = "<group>"; };
+		90BEA444D41916641924CFD7 /* PhotoHelper.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PhotoHelper.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		99B568D0F38CD8D087EC60A6 /* ReviewApproval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewApproval.swift; sourceTree = "<group>"; };
+		C47AE935F39870A7C7D02768 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
+		C8B9D53C2E9070D8372FDDCE /* PhotoHelperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoHelperTests.swift; sourceTree = "<group>"; };
+		E2F2CDBE682026BF9551BAE9 /* PhotosIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosIntegrationTests.swift; sourceTree = "<group>"; };
+		E9BB28FCC64E8CDC17409689 /* PhotoTile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoTile.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		170E393726CA24BB9219CB94 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				461C5832EC991ED430304EB9 /* libsqlite3.tbd in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0CE80D95307CB30BEDE58CEB /* Commerce */ = {
+			isa = PBXGroup;
+			children = (
+				2547313565074C3EBC7559D6 /* AccessPolicy.swift */,
+				868438CA3739F36BD47181EA /* AccessStore.swift */,
+				018DBBFA62FA8450D7EFDD81 /* StoreKitClient.swift */,
+			);
+			path = Commerce;
+			sourceTree = "<group>";
+		};
+		1A9973766A07DFB66DC49B1E /* PhotoHelperTests */ = {
+			isa = PBXGroup;
+			children = (
+				C8B9D53C2E9070D8372FDDCE /* PhotoHelperTests.swift */,
+				E2F2CDBE682026BF9551BAE9 /* PhotosIntegrationTests.swift */,
+				664565967E29C70C22F76B41 /* StoreKitClientTests.swift */,
+			);
+			path = PhotoHelperTests;
+			sourceTree = "<group>";
+		};
+		56AAD1E9F895CB03A940EE24 /* PhotoHelper */ = {
+			isa = PBXGroup;
+			children = (
+				644A9E90CE013BD344CE8302 /* AccessView.swift */,
+				8D15D0C238B66798E1C026E2 /* AlbumReview.swift */,
+				84A79EFCEA029EFB9BCBB148 /* Assets.xcassets */,
+				4DAF0611D2AE642DD6006EF1 /* Development.entitlements */,
+				0BA01DF515AE4EFA2EE0A21C /* LibraryEngine.swift */,
+				269CE3DAEB97E47C471BF6B5 /* LibraryView.swift */,
+				2CBB444FB9D7B5F5E26431FF /* Organizer.swift */,
+				2D0596055371679BFBC44550 /* PhotoHelperApp.swift */,
+				E9BB28FCC64E8CDC17409689 /* PhotoTile.swift */,
+				99B568D0F38CD8D087EC60A6 /* ReviewApproval.swift */,
+				040FBD3C8F5CC42E81E4902D /* ReviewIndex.swift */,
+				01C53D7B0E640353ABFBEDC0 /* ThumbnailRequest.swift */,
+				0CE80D95307CB30BEDE58CEB /* Commerce */,
+			);
+			path = PhotoHelper;
+			sourceTree = "<group>";
+		};
+		7C76884A860B617B75022F84 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				C47AE935F39870A7C7D02768 /* libsqlite3.tbd */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		A78DF2C61DE45FAC78702E8F = {
+			isa = PBXGroup;
+			children = (
+				36D20078C49D48B270AF4670 /* PhotoHelper.storekit */,
+				56AAD1E9F895CB03A940EE24 /* PhotoHelper */,
+				1A9973766A07DFB66DC49B1E /* PhotoHelperTests */,
+				7C76884A860B617B75022F84 /* Frameworks */,
+				FEC88197D6CDECE301D1A289 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		FEC88197D6CDECE301D1A289 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				90BEA444D41916641924CFD7 /* PhotoHelper.app */,
+				4C47B2BFB74FD53FB0252105 /* PhotoHelperTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7A391BB47E1A75977D7C2B73 /* PhotoHelperTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 79DA4AE15F81727BC4542512 /* Build configuration list for PBXNativeTarget "PhotoHelperTests" */;
+			buildPhases = (
+				1822F5CF6D8E35FE966DC94F /* Sources */,
+				3975C2E076BBDBB5AB2A2024 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				FE430222796F45134F6A0580 /* PBXTargetDependency */,
+			);
+			name = PhotoHelperTests;
+			packageProductDependencies = (
+			);
+			productName = PhotoHelperTests;
+			productReference = 4C47B2BFB74FD53FB0252105 /* PhotoHelperTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		E9AB8032EFF7A221064E7E96 /* PhotoHelper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A954FEF625629360A80F30F1 /* Build configuration list for PBXNativeTarget "PhotoHelper" */;
+			buildPhases = (
+				79E021E76A2861C2604D8F39 /* Sources */,
+				EFBAB8AC966010CE18848079 /* Resources */,
+				170E393726CA24BB9219CB94 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PhotoHelper;
+			packageProductDependencies = (
+			);
+			productName = PhotoHelper;
+			productReference = 90BEA444D41916641924CFD7 /* PhotoHelper.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		B52CFFFDE73A232E9D2BE200 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = BB564FF0D21D8E5874153637 /* Build configuration list for PBXProject "PhotoHelper" */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = A78DF2C61DE45FAC78702E8F;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FEC88197D6CDECE301D1A289 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E9AB8032EFF7A221064E7E96 /* PhotoHelper */,
+				7A391BB47E1A75977D7C2B73 /* PhotoHelperTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		3975C2E076BBDBB5AB2A2024 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D6909653B4B2A8E3138D7228 /* PhotoHelper.storekit in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EFBAB8AC966010CE18848079 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7F75B7C6B0FBBFD53DE1C04D /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1822F5CF6D8E35FE966DC94F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BA56B1B2DC5D7B74B0814370 /* PhotoHelperTests.swift in Sources */,
+				D900B76B16087A5EECEEB62C /* PhotosIntegrationTests.swift in Sources */,
+				31D3F827C25733CA5EF5E63C /* StoreKitClientTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		79E021E76A2861C2604D8F39 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5ED5B7A58461E508C301F9D8 /* AccessPolicy.swift in Sources */,
+				F66F8E185F38C563F87B151F /* AccessStore.swift in Sources */,
+				6BFFF5ECB8246A1668301BC3 /* AccessView.swift in Sources */,
+				0FF3FB8B5CA248F025249495 /* AlbumReview.swift in Sources */,
+				5605FF0CACA6A91951DE1729 /* LibraryEngine.swift in Sources */,
+				22A469560FE69400EF45FE8F /* LibraryView.swift in Sources */,
+				BC0AB5F2F752CE7244474FF5 /* Organizer.swift in Sources */,
+				C6911094B0150CEBD4EFF55F /* PhotoHelperApp.swift in Sources */,
+				D58DDB28433762E292ED84F8 /* PhotoTile.swift in Sources */,
+				70F1A861B8C7C76E04A965F4 /* ReviewApproval.swift in Sources */,
+				B2800730DC521980267685FE /* ReviewIndex.swift in Sources */,
+				828C697B9BB92C18254DB683 /* StoreKitClient.swift in Sources */,
+				7AAFA089C7CC724032D6729D /* ThumbnailRequest.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		FE430222796F45134F6A0580 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E9AB8032EFF7A221064E7E96 /* PhotoHelper */;
+			targetProxy = 2E52D608504D4D8FC1B3873B /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		031D58EAE1435E6D4DE43CC4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PhotoHelper/Development.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "相册助手";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "在本机读取照片并生成整理建议。只有你选定照片并确认后，才会把这些照片加入指定相册。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.qar.photohelper;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		2DB2C61AC9174E166452688E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AAE65583C7BF7C98FB9AF434 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.qar.photohelper.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PhotoHelper.app/PhotoHelper";
+			};
+			name = Release;
+		};
+		AFA04158E3C80E8B149D2A42 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "相册助手";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "在本机读取照片并生成整理建议。只有你选定照片并确认后，才会把这些照片加入指定相册。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.qar.photohelper;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		E577568E3B1C4F583B7F2BC5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.qar.photohelper.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PhotoHelper.app/PhotoHelper";
+			};
+			name = Debug;
+		};
+		EE5E5F2862510284B5057F0C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		79DA4AE15F81727BC4542512 /* Build configuration list for PBXNativeTarget "PhotoHelperTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E577568E3B1C4F583B7F2BC5 /* Debug */,
+				AAE65583C7BF7C98FB9AF434 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A954FEF625629360A80F30F1 /* Build configuration list for PBXNativeTarget "PhotoHelper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				031D58EAE1435E6D4DE43CC4 /* Debug */,
+				AFA04158E3C80E8B149D2A42 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BB564FF0D21D8E5874153637 /* Build configuration list for PBXProject "PhotoHelper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2DB2C61AC9174E166452688E /* Debug */,
+				EE5E5F2862510284B5057F0C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = B52CFFFDE73A232E9D2BE200 /* Project object */;
+}
