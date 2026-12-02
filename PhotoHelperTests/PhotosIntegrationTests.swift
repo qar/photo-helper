@@ -23,15 +23,16 @@ final class PhotosIntegrationTests: XCTestCase {
         try PHPhotoLibrary.shared().performChangesAndWait {
             let album = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "相册助手测试 \(suffix)")
             albumID = album.placeholderForCreatedAssetCollection.localIdentifier
-            for n in 0..<3 {
+            for n in 0..<66 {
                 let create = PHAssetChangeRequest.creationRequestForAsset(from: image)
                 guard let made = create.placeholderForCreatedAsset else { continue }
                 sampleIDs.append(made.localIdentifier)
                 if n == 0 { album.addAssets([made] as NSArray) }
             }
         }
-        XCTAssertEqual(sampleIDs.count, 3)
-        let (referenceID, firstID, untouchedID) = (sampleIDs[0], sampleIDs[1], sampleIDs[2])
+        XCTAssertEqual(sampleIDs.count, 66)
+        let referenceID = try XCTUnwrap(sampleIDs.first)
+        let candidates = Set(sampleIDs.dropFirst())
         let engine = LibraryEngine()
         let (catalog, _, _) = try await engine.catalog()
         let album = try XCTUnwrap(catalog.first { $0.id == albumID })
@@ -43,27 +44,41 @@ final class PhotosIntegrationTests: XCTestCase {
         }
         try await engine.scan(targets: targets, allowCloud: false) { _ in }
         XCTAssertEqual(members(), [referenceID])
-        let suggestions = try await engine.suggestions(for: albumID, targets: targets, limit: 500)
-        let chosen = try XCTUnwrap(suggestions.first { $0.id == firstID })
-        XCTAssertNotNil(suggestions.first { $0.id == untouchedID })
+        let suggestions = try await engine.suggestions(for: albumID, targets: targets)
+        var selection = ReviewSelection()
+        selection.replace(with: suggestions.filter { candidates.contains($0.id) })
+        selection.toggleAll()
+        XCTAssertEqual(selection.selected, candidates)
+        let untouched = try XCTUnwrap(selection.items.first)
+        selection.toggle(untouched)
+        let expected = candidates.subtracting([untouched.id])
+        XCTAssertEqual(selection.selected, expected)
         let gate = ReviewApproval()
-        gate.present(album: album, items: [chosen])
+        gate.present(album: album, items: selection.selectedItems)
         let cancelled = try XCTUnwrap(gate.preview)
+        XCTAssertEqual(Set(cancelled.items.map(\.id)), expected)
+        XCTAssertEqual(members(), [referenceID])
         gate.cancel()
         let cancelledResult = try await gate.confirm(id: cancelled.id, accessAllowed: true, writer: SystemAlbumWriter())
         XCTAssertFalse(cancelledResult)
         XCTAssertEqual(members(), [referenceID])
-        gate.present(album: album, items: [chosen])
+        gate.present(album: album, items: selection.selectedItems)
         let accepted = try XCTUnwrap(gate.preview)
         let acceptedResult = try await gate.confirm(id: accepted.id, accessAllowed: true, writer: SystemAlbumWriter())
         XCTAssertTrue(acceptedResult)
-        XCTAssertEqual(members(), [referenceID, firstID])
-        let allThree = PHAsset.fetchAssets(withLocalIdentifiers: sampleIDs, options: nil)
-        XCTAssertEqual(allThree.count, 3)
+        XCTAssertEqual(members(), expected.union([referenceID]))
+        selection.toggleAll()
+        gate.present(album: album, items: selection.selectedItems)
+        let stale = try XCTUnwrap(gate.preview)
+        do {
+            try await gate.confirm(id: stale.id, accessAllowed: true, writer: SystemAlbumWriter())
+            XCTFail("A batch with previously filed photos was accepted")
+        } catch LibraryProblem.changed { }
+        XCTAssertEqual(members(), expected.union([referenceID]))
+        XCTAssertEqual(PHAsset.fetchAssets(withLocalIdentifiers: sampleIDs, options: nil).count, 66)
         try await engine.scan(targets: targets, allowCloud: false) { _ in }
-        let after = try await engine.suggestions(for: albumID, targets: targets, limit: 500)
-        XCTAssertFalse(after.contains { $0.id == firstID })
-        XCTAssertTrue(after.contains { $0.id == untouchedID })
+        let after = try await engine.suggestions(for: albumID, targets: targets)
+        XCTAssertEqual(Set(after.map(\.id)).intersection(candidates), [untouched.id])
         #endif
     }
 }

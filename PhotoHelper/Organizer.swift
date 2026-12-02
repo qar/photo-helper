@@ -66,7 +66,7 @@ final class Organizer {
     }
 
     func start() {
-        guard scanTask == nil, !targets.isEmpty, authorization == .authorized else { return }
+        guard scanTask == nil, !approval.isWriting, !targets.isEmpty, authorization == .authorized else { return }
         let selected = targets
         let cloud = allowCloud
         progress = nil

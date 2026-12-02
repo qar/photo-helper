@@ -150,10 +150,10 @@ final class ReviewIndex {
         }
     }
 
-    func suggestions(in albumID: String, limit: Int) throws -> [Suggestion] {
+    func suggestions(in albumID: String, limit: Int? = nil) throws -> [Suggestion] {
         try statement("SELECT id, version, album, distance, date FROM entries WHERE reviewed = 0 AND album = ? ORDER BY distance, date DESC, id LIMIT ?") { stmt in
             bind(albumID, to: stmt, at: 1)
-            sqlite3_bind_int64(stmt, 2, Int64(limit))
+            sqlite3_bind_int64(stmt, 2, limit.map(Int64.init) ?? -1)
             var result: [Suggestion] = []
             try rows(stmt) {
                 result.append(Suggestion(id: string(stmt, 0), version: sqlite3_column_double(stmt, 1),

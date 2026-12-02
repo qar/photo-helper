@@ -27,7 +27,6 @@ enum LibraryProblem: LocalizedError {
     }
 }
 
-@MainActor
 protocol AlbumAdding {
     func add(_ plan: FilingPlan) async throws
 }
@@ -58,12 +57,12 @@ final class ReviewApproval {
     }
 }
 
-@MainActor
-struct SystemAlbumWriter: AlbumAdding {
+actor SystemAlbumWriter: AlbumAdding {
     func add(_ plan: FilingPlan) async throws {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { throw LibraryProblem.permission }
         let ids = plan.items.map(\.id)
-        guard !ids.isEmpty, Set(ids).count == ids.count else { throw LibraryProblem.noSelection }
+        let selected = Set(ids)
+        guard !ids.isEmpty, selected.count == ids.count else { throw LibraryProblem.noSelection }
         guard let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [plan.album.id], options: nil).firstObject,
               album.assetCollectionType == .album, album.assetCollectionSubtype == .albumRegular,
               album.localizedTitle == plan.album.title, album.canPerform(.addContent) else { throw LibraryProblem.changed }
@@ -73,11 +72,8 @@ struct SystemAlbumWriter: AlbumAdding {
         for index in 0..<assets.count {
             let asset = assets.object(at: index)
             guard expected[asset.localIdentifier] == asset.indexVersion else { throw LibraryProblem.changed }
-            let containing = PHAssetCollection.fetchAssetCollectionsContaining(asset, with: .album, options: nil)
-            for offset in 0..<containing.count where containing.object(at: offset).assetCollectionSubtype == .albumRegular {
-                throw LibraryProblem.changed
-            }
         }
+        try verifyUnfiled(assets, selected: selected)
         // Fail closed if PhotoKit can no longer form a request for this collection.
         var requested = false
         try await PHPhotoLibrary.shared().performChanges {
@@ -86,6 +82,30 @@ struct SystemAlbumWriter: AlbumAdding {
             requested = true
         }
         guard requested else { throw LibraryProblem.changed }
+    }
+
+    private func verifyUnfiled(_ assets: PHFetchResult<PHAsset>, selected: Set<String>) throws {
+        let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
+        if assets.count <= albums.count {
+            for index in 0..<assets.count {
+                let containing = PHAssetCollection.fetchAssetCollectionsContaining(assets.object(at: index), with: .album, options: nil)
+                for offset in 0..<containing.count where containing.object(at: offset).assetCollectionSubtype == .albumRegular {
+                    throw LibraryProblem.changed
+                }
+            }
+            return
+        }
+
+        // For a large selection, fetch each album once instead of querying PhotoKit for every photo.
+        let options = PHFetchOptions()
+        options.includeHiddenAssets = true
+        options.includeAllBurstAssets = true
+        for index in 0..<albums.count {
+            let members = PHAsset.fetchAssets(in: albums.object(at: index), options: options)
+            for offset in 0..<members.count where selected.contains(members.object(at: offset).localIdentifier) {
+                throw LibraryProblem.changed
+            }
+        }
     }
 }
 

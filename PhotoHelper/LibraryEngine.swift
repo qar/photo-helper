@@ -37,7 +37,7 @@ actor LibraryEngine {
         return try store(for: targets).counts()
     }
 
-    func suggestions(for albumID: String, targets: Set<String>, limit: Int) throws -> [Suggestion] {
+    func suggestions(for albumID: String, targets: Set<String>, limit: Int? = nil) throws -> [Suggestion] {
         try checkAccess()
         return try store(for: targets).suggestions(in: albumID, limit: limit)
     }
