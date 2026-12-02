@@ -13,7 +13,7 @@ struct AccessView: View {
                         LabeledContent("到期时间", value: end.formatted(date: .abbreviated, time: .shortened))
                     }
                 }
-                if access.status != .unlocked {
+                if access.status != .unlocked && access.status != .deviceTesting {
                     Section {
                         if access.status == .unactivated {
                             Button("开始 7 天免费试用") { Task { await access.purchase(AccessPolicy.trialProductID) } }
@@ -25,13 +25,15 @@ struct AccessView: View {
                         Text("试用连续 7 天，到期不会扣费。到期后需买断才能继续分析和归档。已经加入系统相册的项目仍可在「照片」中查看。")
                     }
                 }
-                Section {
-                    Button("恢复购买") { Task { await access.restorePurchases() } }.disabled(access.isBusy)
-                    if access.hasMissingProducts && access.status != .unlocked {
-                        Button("重新载入商店") { Task { await access.start() } }.disabled(access.isLoadingProducts)
+                if access.status != .deviceTesting {
+                    Section {
+                        Button("恢复购买") { Task { await access.restorePurchases() } }.disabled(access.isBusy)
+                        if access.hasMissingProducts && access.status != .unlocked {
+                            Button("重新载入商店") { Task { await access.start() } }.disabled(access.isLoadingProducts)
+                        }
+                        if access.isLoadingProducts || access.isBusy { ProgressView() }
+                        if let text = access.errorMessage ?? access.notice { Text(text).font(.footnote) }
                     }
-                    if access.isLoadingProducts || access.isBusy { ProgressView() }
-                    if let text = access.errorMessage ?? access.notice { Text(text).font(.footnote) }
                 }
             }
             .navigationTitle("试用与买断")
@@ -54,6 +56,7 @@ struct AccessView: View {
         case .unactivated: return "尚未开始试用"
         case .trial: return "试用中"
         case .unlocked: return "已买断"
+        case .deviceTesting: return "设备测试版 · 已开放"
         case .expired: return "试用已结束"
         }
     }
