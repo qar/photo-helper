@@ -1,0 +1,15 @@
+{
+  "identifier": "DA17CF26-A8B7-4035-95E3-0FD2C2B5D100",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    { "displayPrice": "0.00", "familyShareable": false, "internalID": "51001",
+      "localizations": [{ "displayName": "7-day Trial", "description": "Full access for seven days. No automatic charge.", "locale": "en_US" }],
+      "productID": "com.qar.photohelper.trial.7days", "referenceName": "7-day Trial", "type": "NonConsumable" },
+    { "displayPrice": "4.99", "familyShareable": false, "internalID": "51002",
+      "localizations": [{ "displayName": "Photo Helper Lifetime", "description": "Unlock Photo Helper with one purchase.", "locale": "en_US" }],
+      "productID": "com.qar.photohelper.lifetime", "referenceName": "Photo Helper Lifetime", "type": "NonConsumable" }
+  ],
+  "settings": { "_failTransactionsEnabled": false, "_locale": "en_US", "_storefront": "USA" },
+  "subscriptionGroups": [],
+  "version": { "major": 3, "minor": 0 }
+}

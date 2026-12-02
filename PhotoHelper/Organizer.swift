@@ -1,0 +1,106 @@
+import Photos
+import SwiftUI
+
+@MainActor @Observable
+final class Organizer {
+    let engine = LibraryEngine()
+    let approval = ReviewApproval()
+    private(set) var authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+    private(set) var albums: [AlbumInfo] = []
+    private(set) var libraryCount = 0
+    private(set) var recent: [String] = []
+    private(set) var targets = Set(UserDefaults.standard.stringArray(forKey: "referenceAlbums") ?? [])
+    private(set) var progress: ScanProgress?
+    private(set) var counts: [String: Int] = [:]
+    private(set) var isScanning = false
+    private(set) var loading = false
+    var statusText: String?
+    var problem: String?
+    var allowCloud = UserDefaults.standard.bool(forKey: "allowCloudThumbnails") {
+        didSet { UserDefaults.standard.set(allowCloud, forKey: "allowCloudThumbnails") }
+    }
+    @ObservationIgnored private var scanTask: Task<Void, Never>?
+    private var generation = 0
+
+    var chosenAlbums: [AlbumInfo] { albums.filter { targets.contains($0.id) } }
+
+    func requestPermission() async {
+        _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        await refresh()
+    }
+
+    func refresh() async {
+        generation += 1
+        let current = generation
+        authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard authorization == .authorized else {
+            pause()
+            approval.cancel()
+            albums = []; counts = [:]; recent = []; libraryCount = 0; progress = nil; statusText = nil; loading = false
+            return
+        }
+        loading = true
+        defer { if generation == current { loading = false } }
+        do {
+            let (fresh, total, latest) = try await engine.catalog()
+            guard generation == current, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
+            albums = fresh
+            libraryCount = total
+            recent = latest
+            if !isScanning {
+                let available = Set(fresh.map(\.id))
+                targets.formIntersection(available)
+                let snapshot = try await engine.counts(for: targets)
+                if generation == current { counts = snapshot }
+            }
+        } catch { if generation == current { problem = error.localizedDescription } }
+    }
+
+    func setTargets(_ ids: Set<String>) async {
+        guard !isScanning, !approval.isWriting, ids != targets else { return }
+        approval.cancel()
+        targets = ids
+        UserDefaults.standard.set(ids.sorted(), forKey: "referenceAlbums")
+        counts = [:]; progress = nil; statusText = nil
+        await refresh()
+    }
+
+    func start() {
+        guard scanTask == nil, !targets.isEmpty, authorization == .authorized else { return }
+        let selected = targets
+        let cloud = allowCloud
+        progress = nil
+        statusText = "正在读取参考相册…"
+        isScanning = true
+        scanTask = Task {
+            defer { isScanning = false; scanTask = nil }
+            do {
+                try await engine.scan(targets: selected, allowCloud: cloud) { [weak self] update in
+                    await self?.receive(update)
+                }
+                statusText = "本轮分析完成"
+            } catch is CancellationError {
+                statusText = "已暂停 · 可从上次进度继续"
+            } catch { problem = error.localizedDescription; statusText = nil }
+            if authorization == .authorized {
+                do { counts = try await engine.counts(for: targets) }
+                catch { problem = error.localizedDescription }
+            }
+        }
+    }
+
+    private func receive(_ update: ScanProgress) {
+        guard authorization == .authorized else { return }
+        progress = update
+        counts = update.pending
+        statusText = "正在分析图库"
+    }
+
+    func pause() { scanTask?.cancel() }
+
+    func didFile(_ items: [Suggestion]) async {
+        do { try await engine.complete(Set(items.map(\.id)), targets: targets) }
+        catch { problem = error.localizedDescription }
+        await refresh()
+    }
+}

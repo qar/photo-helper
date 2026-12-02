@@ -1,0 +1,58 @@
+import Photos
+import SwiftUI
+
+struct PhotoTile: View {
+    let id: String?
+    var cloud = false
+    @State private var image: UIImage?
+    @State private var request: PHImageRequestID?
+    @State private var boundID: String?
+    private static let manager = PHCachingImageManager()
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.quaternary)
+            Image(systemName: "photo").foregroundStyle(.tertiary)
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+        }
+        .clipped()
+        .onAppear { load() }
+        .onChange(of: id) { _, _ in load() }
+        .onChange(of: cloud) { _, _ in load() }
+        .onDisappear { cancel() }
+        .accessibilityHidden(true)
+    }
+
+    private func cancel() {
+        boundID = nil
+        if let request { Self.manager.cancelImageRequest(request) }
+        request = nil
+    }
+
+    private func load() {
+        cancel()
+        image = nil
+        guard let id, let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return }
+        boundID = id
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .opportunistic
+        options.resizeMode = .fast
+        options.isNetworkAccessAllowed = cloud
+        request = Self.manager.requestImage(for: asset, targetSize: CGSize(width: 360, height: 360),
+                                             contentMode: .aspectFill, options: options) { result, info in
+            guard let result, (info?[PHImageCancelledKey] as? Bool) != true else { return }
+            DispatchQueue.main.async { if boundID == id { image = result } }
+        }
+    }
+}
+
+struct SquareTile: View {
+    let id: String?
+    var cloud = false
+    var body: some View {
+        Color.clear.aspectRatio(1, contentMode: .fit)
+            .overlay { GeometryReader { proxy in
+                PhotoTile(id: id, cloud: cloud).frame(width: proxy.size.width, height: proxy.size.height).clipped()
+            } }
+    }
+}

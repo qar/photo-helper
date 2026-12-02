@@ -1,0 +1,116 @@
+import XCTest
+@testable import PhotoHelper
+
+final class PhotoHelperTests: XCTestCase {
+    let album = AlbumInfo(id: "album", title: "示例", count: 3, coverID: nil)
+    let sample = Suggestion(id: "one", version: 1, albumID: "album", distance: 0.3, date: 10)
+
+    @MainActor final class Spy: AlbumAdding {
+        var received: [FilingPlan] = []
+        func add(_ plan: FilingPlan) async throws { received.append(plan) }
+    }
+
+    @MainActor func testOnlyExplicitConfirmationOfCurrentPlanCanWrite() async throws {
+        let gate = ReviewApproval()
+        let target = Spy()
+        gate.present(album: album, items: [])
+        XCTAssertNil(gate.preview)
+        gate.present(album: album, items: [sample])
+        let cancelled = try XCTUnwrap(gate.preview)
+        XCTAssertTrue(target.received.isEmpty)
+        gate.cancel()
+        _ = try await gate.confirm(id: cancelled.id, accessAllowed: true, writer: target)
+        XCTAssertTrue(target.received.isEmpty)
+        gate.present(album: album, items: [sample])
+        let current = try XCTUnwrap(gate.preview)
+        _ = try await gate.confirm(id: cancelled.id, accessAllowed: true, writer: target)
+        XCTAssertTrue(target.received.isEmpty)
+        _ = try await gate.confirm(id: current.id, accessAllowed: true, writer: target)
+        _ = try await gate.confirm(id: current.id, accessAllowed: true, writer: target)
+        XCTAssertEqual(target.received.count, 1)
+        XCTAssertEqual(target.received.first?.items, [sample])
+        XCTAssertEqual(target.received.first?.album.id, album.id)
+    }
+
+    @MainActor func testExpiredAccessRejectsAnAlreadyOpenPreview() async throws {
+        let gate = ReviewApproval()
+        let target = Spy()
+        gate.present(album: album, items: [sample])
+        do {
+            _ = try await gate.confirm(id: XCTUnwrap(gate.preview).id, accessAllowed: false, writer: target)
+            XCTFail("Expired access was accepted")
+        } catch { XCTAssertTrue(target.received.isEmpty) }
+        XCTAssertNil(gate.preview)
+    }
+
+    func testTrialEndsAtExactlySevenDaysAndRefundFallsBack() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let trial = AccessTransaction(productID: AccessPolicy.trialProductID, originalPurchaseDate: start)
+        let end = start.addingTimeInterval(7 * 86_400)
+        XCTAssertEqual(AccessPolicy.status(for: [trial], at: end.addingTimeInterval(-1)), .trial(expiresAt: end))
+        XCTAssertEqual(AccessPolicy.status(for: [trial], at: end), .expired)
+        var full = AccessTransaction(productID: AccessPolicy.fullProductID, originalPurchaseDate: end)
+        XCTAssertEqual(AccessPolicy.status(for: [trial, full], at: end), .unlocked)
+        full.revocationDate = end
+        XCTAssertEqual(AccessPolicy.status(for: [trial, full], at: end), .expired)
+    }
+
+    func testIndexResumesWith44000MetadataRowsAndLimitsReviewPage() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("index.sqlite")
+        do {
+            let store = try ReviewIndex(url: url)
+            try store.useScope("A")
+            for start in stride(from: 0, to: 44_000, by: 200) {
+                try store.save((start..<(start + 200)).map { n in
+                    ScanRecord(item: Suggestion(id: String(n), version: 1, albumID: "A", distance: 0.3, date: Double(n)), reviewed: false)
+                })
+            }
+        }
+        let store = try ReviewIndex(url: url)
+        try store.useScope("A")
+        XCTAssertEqual(try store.versions().count, 44_000)
+        XCTAssertEqual(try store.counts()["A"], 44_000)
+        XCTAssertEqual(try store.suggestions(in: "A", limit: 60).map(\.id), (43940...43999).reversed().map(String.init))
+        try store.remove(["43999"])
+        XCTAssertEqual(try store.counts()["A"], 43_999)
+        try store.useScope("B")
+        XCTAssertTrue(try store.versions().isEmpty)
+    }
+
+    func testExamplesAreBoundedAndSpanTheAlbum() {
+        XCTAssertEqual(LibraryEngine.sampleIndices(count: 0), [])
+        XCTAssertEqual(LibraryEngine.sampleIndices(count: 1), [0])
+        XCTAssertEqual(LibraryEngine.sampleIndices(count: 4), [0,1,2,3])
+        let indices = LibraryEngine.sampleIndices(count: 44_000)
+        XCTAssertEqual(indices.count, 6)
+        XCTAssertEqual(indices.last, 43_999)
+    }
+
+    func testWeakAndAmbiguousMatchesStayOutOfTheQueue() {
+        XCTAssertFalse(LibraryEngine.recommends(best: 0.9, runnerUp: nil))
+        XCTAssertFalse(LibraryEngine.recommends(best: 0.37, runnerUp: 0.38))
+        XCTAssertTrue(LibraryEngine.recommends(best: 0.37, runnerUp: 0.60))
+    }
+
+    func testChangedReferencesInvalidateRecommendations() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try ReviewIndex(url: root.appendingPathComponent("index.sqlite"))
+        try store.useScope("A")
+        try store.useReferences("v1")
+        try store.save([ScanRecord(item: sample, reviewed: false)])
+        try store.useReferences("v1")
+        XCTAssertEqual(try store.counts()[sample.albumID], 1)
+        try store.setSkipped([sample.id], skipped: true)
+        XCTAssertTrue(try store.counts().isEmpty)
+        XCTAssertEqual(try store.weakMatchCount(), 0)
+        try store.setSkipped([sample.id], skipped: false)
+        XCTAssertEqual(try store.counts()[sample.albumID], 1)
+        try store.useReferences("v2")
+        XCTAssertTrue(try store.counts().isEmpty)
+    }
+}
