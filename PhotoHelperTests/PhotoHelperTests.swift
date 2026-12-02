@@ -121,6 +121,33 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertTrue(LibraryEngine.recommends(best: 0.37, runnerUp: 0.60))
     }
 
+    func testSimilarGroupsMatchTheKeeperDirectlyAndPreferFavorites() throws {
+        func sample(_ id: String, hash: UInt64, color: UInt8, favorite: Bool = false, width: Int = 400) -> DuplicateSample {
+            let photo = DuplicatePhoto(id: id, date: nil, width: width, height: 400, favorite: favorite, live: false)
+            return DuplicateSample(photo: photo, visual: VisualFingerprint(hash: hash, colors: Data(repeating: color, count: 192)), version: 1)
+        }
+        let keeper = sample("a", hash: 0, color: 80, favorite: true)
+        let near = sample("b", hash: 0b111, color: 89)
+        let chain = sample("c", hash: 0b111111, color: 97)
+        let otherColor = sample("d", hash: 0, color: 200)
+        let landscape = sample("e", hash: 0, color: 80, width: 600)
+        let groups = DuplicateMatcher.groups([landscape, chain, near, otherColor, keeper])
+        XCTAssertEqual(groups.map { $0.map(\.photo.id) }, [["a", "b"]])
+    }
+
+    func testMatching44000PhotoRecordsKeepsEveryMemberOfALargeGroup() {
+        let visual = VisualFingerprint(hash: 728, colors: Data(repeating: 123, count: 192))
+        let samples = (0..<44_000).map { index in
+            let photo = DuplicatePhoto(id: String(index), date: nil, width: 400, height: 300,
+                                       favorite: index == 43_999, live: false)
+            return DuplicateSample(photo: photo, visual: visual, version: 1)
+        }
+        let groups = DuplicateMatcher.groups(samples)
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups.first?.count, 44_000)
+        XCTAssertEqual(groups.first?.first?.photo.id, "43999")
+    }
+
     func testChangedReferencesInvalidateRecommendations() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

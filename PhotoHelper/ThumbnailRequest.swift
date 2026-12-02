@@ -9,7 +9,7 @@ final class ThumbnailRequest: @unchecked Sendable {
     private var continuation: CheckedContinuation<CGImage?, Never>?
     private var finished = false
 
-    func load(_ asset: PHAsset, cloud: Bool) async -> CGImage? {
+    func load(_ asset: PHAsset, cloud: Bool, oriented: Bool = false) async -> CGImage? {
         await withTaskCancellationHandler {
             await withCheckedContinuation { callback in
                 lock.lock()
@@ -27,7 +27,14 @@ final class ThumbnailRequest: @unchecked Sendable {
                         return
                     }
                     if image != nil && (info?[PHImageResultIsDegradedKey] as? Bool) == true { return }
-                    self.finish(image?.cgImage, cancelling: false)
+                    if oriented, let image, image.imageOrientation != .up {
+                        let format = UIGraphicsImageRendererFormat()
+                        format.scale = 1
+                        let upright = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+                            image.draw(in: CGRect(origin: .zero, size: image.size))
+                        }
+                        self.finish(upright.cgImage, cancelling: false)
+                    } else { self.finish(image?.cgImage, cancelling: false) }
                 }
                 lock.lock()
                 let shouldCancel = finished

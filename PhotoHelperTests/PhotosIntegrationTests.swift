@@ -5,6 +5,73 @@ import XCTest
 
 @MainActor
 final class PhotosIntegrationTests: XCTestCase {
+    func testDuplicateDetectionSeparatesOriginalsAndSimilarPhotosWithoutChangingLibrary() async throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("Synthetic fixtures require the dedicated simulator.")
+        #else
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: URL.documentsDirectory
+            .appendingPathComponent("allow-photo-helper-test-fixtures").path))
+        func png(blue: CGFloat) throws -> Data {
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 152, height: 118)).image { ctx in
+                UIColor(red: 0.83, green: 0.12, blue: blue, alpha: 1).setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: 152, height: 118))
+                UIColor.darkGray.setFill()
+                ctx.fill(CGRect(x: 30, y: 12, width: 76, height: 86))
+            }
+            return try XCTUnwrap(image.pngData())
+        }
+        let base = try png(blue: 0.32), near = try png(blue: 0.35)
+        let unrelated = try png(blue: 0.99)
+        let albumTitle = "查重测试 " + UUID().uuidString
+        var ids: [String] = []
+        var albumID = ""
+        try PHPhotoLibrary.shared().performChangesAndWait {
+            let album = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumTitle)
+            albumID = album.placeholderForCreatedAssetCollection.localIdentifier
+            for (index, data) in [base, base, near, unrelated].enumerated() {
+                let request = PHAssetCreationRequest.forAsset()
+                request.isFavorite = index == 0
+                request.creationDate = Date(timeIntervalSince1970: Double(index + 1))
+                let options = PHAssetResourceCreationOptions()
+                options.originalFilename = "fixture-\(index).png"
+                request.addResource(with: .photo, data: data, options: options)
+                if let item = request.placeholderForCreatedAsset {
+                    ids.append(item.localIdentifier)
+                    if index == 2 { album.addAssets([item] as NSArray) }
+                }
+            }
+        }
+        let collection = try XCTUnwrap(PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [albumID], options: nil).firstObject)
+        let before = PHAsset.fetchAssets(with: .image, options: nil).count
+        let engine = LibraryEngine()
+        XCTAssertEqual(ids.count, 4)
+        // Other runs can leave authorized fixtures in the simulator. Compare the four from this run.
+        let testIDs = Set(ids)
+        func check(_ result: DuplicateResult) throws {
+            let exact = try XCTUnwrap(result.groups.first { group in
+                group.exact && Set(([group.keeper] + group.others).map(\.id)).isSuperset(of: ids.prefix(2))
+            })
+            XCTAssertTrue(exact.keeper.favorite)
+            let exactMembers = Set(([exact.keeper] + exact.others).map(\.id))
+            XCTAssertEqual(exactMembers.intersection(testIDs), Set(ids.prefix(2)))
+            let similar = try XCTUnwrap(result.groups.first { group in
+                !group.exact && (([group.keeper] + group.others).contains { $0.id == exact.keeper.id })
+            })
+            let nearIDs = Set(([similar.keeper] + similar.others).map(\.id))
+            XCTAssertFalse(nearIDs.contains(ids[3]))
+            XCTAssertTrue(nearIDs.contains(ids[2]) || result.groups.contains { group in
+                group.exact && nearIDs.contains(group.keeper.id) && group.others.contains { $0.id == ids[2] }
+            })
+        }
+        try check(try await engine.detectDuplicates(cloud: false) { _ in })
+        try check(try await LibraryEngine().detectDuplicates(cloud: false) { _ in })
+        XCTAssertEqual(PHAsset.fetchAssets(with: .image, options: nil).count, before)
+        let members = PHAsset.fetchAssets(in: collection, options: nil)
+        XCTAssertEqual(members.count, 1)
+        XCTAssertEqual(members.firstObject?.localIdentifier, ids[2])
+        #endif
+    }
+
     func testScanCancelAndConfirmedFilingInIsolatedSimulator() async throws {
         #if !targetEnvironment(simulator)
         throw XCTSkip("Fixture tests run only in an explicitly opted-in simulator.")

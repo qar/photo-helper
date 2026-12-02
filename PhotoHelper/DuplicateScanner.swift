@@ -1,0 +1,160 @@
+import CryptoKit
+import Foundation
+import Photos
+
+struct CachedDuplicatePrint {
+    let version: Double
+    let visual: VisualFingerprint
+    let digest: Data?
+}
+
+struct DuplicateProgress {
+    var examined = 0
+    var total = 0
+    var unavailable = 0
+    var groupsChecked = 0
+    var groupsToCheck: Int?
+}
+
+struct DuplicateResult {
+    let groups: [DuplicateGroup]
+    let progress: DuplicateProgress
+    let paused: Bool
+}
+
+private struct OriginalCandidateKey: Hashable {
+    let width: Int
+    let height: Int
+    let visual: VisualFingerprint
+}
+
+extension LibraryEngine {
+    func detectDuplicates(cloud: Bool, report: @Sendable (DuplicateProgress) async -> Void) async throws -> DuplicateResult {
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { throw LibraryProblem.permission }
+        let store = try localIndex()
+        let cache = try store.duplicatePrints()
+        var obsolete = Set(cache.keys)
+        let options = PHFetchOptions()
+        options.includeAllBurstAssets = true
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        let assets = PHAsset.fetchAssets(with: .image, options: options)
+        var progress = DuplicateProgress(total: assets.count)
+        var samples: [DuplicateSample] = []
+        var pending: [DuplicateSample] = []
+        await report(progress)
+        for index in 0..<assets.count {
+            if Task.isCancelled { break }
+            let asset = assets.object(at: index)
+            let id = asset.localIdentifier, version = asset.indexVersion
+            let photo = DuplicatePhoto(id: id, date: asset.creationDate, width: asset.pixelWidth, height: asset.pixelHeight,
+                                       favorite: asset.isFavorite, live: asset.mediaSubtypes.contains(.photoLive))
+            if let cached = cache[id], cached.version == version {
+                samples.append(DuplicateSample(photo: photo, visual: cached.visual, version: version, digest: cached.digest))
+                obsolete.remove(id)
+            } else if let image = await ThumbnailRequest().load(asset, cloud: cloud, oriented: true),
+                      let visual = VisualFingerprint(image: image) {
+                let sample = DuplicateSample(photo: photo, visual: visual, version: version)
+                samples.append(sample)
+                pending.append(sample)
+                obsolete.remove(id)
+            } else if Task.isCancelled { break }
+            else { progress.unavailable += 1 }
+            progress.examined += 1
+            if progress.examined.isMultiple(of: 64) {
+                try store.saveDuplicatePrints(pending)
+                pending.removeAll(keepingCapacity: true)
+                await report(progress)
+            }
+        }
+        try store.saveDuplicatePrints(pending)
+        if progress.examined == assets.count { try store.pruneDuplicatePrints(obsolete) }
+        let matches = DuplicateMatcher.groups(samples)
+        progress.groupsToCheck = matches.count
+        await report(progress)
+        var groups: [DuplicateGroup] = []
+        for match in matches {
+            groups += try await classify(match, store: store)
+            progress.groupsChecked += 1
+            if !Task.isCancelled { await report(progress) }
+        }
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { throw LibraryProblem.permission }
+        groups.sort { $0.keeper.date == $1.keeper.date ? $0.id < $1.id : ($0.keeper.date ?? .distantPast) > ($1.keeper.date ?? .distantPast) }
+        return DuplicateResult(groups: groups, progress: progress, paused: Task.isCancelled)
+    }
+
+    private func classify(_ match: [DuplicateSample], store: ReviewIndex) async throws -> [DuplicateGroup] {
+        let candidates = Dictionary(grouping: match) {
+            OriginalCandidateKey(width: $0.photo.width, height: $0.photo.height, visual: $0.visual)
+        }
+        var groups: [DuplicateGroup] = []
+        var copies: Set<String> = []
+        for possibleCopies in candidates.values where possibleCopies.count > 1 {
+            var originals: [Data: [DuplicatePhoto]] = [:]
+            for sample in possibleCopies {
+                if let digest = try await originalDigest(for: sample, store: store) {
+                    originals[digest, default: []].append(sample.photo)
+                }
+            }
+            for identical in originals.values where identical.count > 1 {
+                let others = Array(identical.dropFirst())
+                groups.append(DuplicateGroup(keeper: identical[0], others: others, exact: true))
+                copies.formUnion(others.map(\.id))
+            }
+        }
+        let remaining = match.map(\.photo).filter { !copies.contains($0.id) }
+        if remaining.count > 1 {
+            groups.append(DuplicateGroup(keeper: remaining[0], others: Array(remaining.dropFirst()), exact: false))
+        }
+        return groups
+    }
+
+    private func originalDigest(for sample: DuplicateSample, store: ReviewIndex) async throws -> Data? {
+        if let digest = sample.digest { return digest }
+        guard !Task.isCancelled, !sample.photo.live,
+              let asset = PHAsset.fetchAssets(withLocalIdentifiers: [sample.photo.id], options: nil).firstObject,
+              asset.indexVersion == sample.version else { return nil }
+        let resources = PHAssetResource.assetResources(for: asset)
+        // An edited photo, a RAW pair or a Live Photo can carry distinct adjustments or motion.
+        guard resources.count == 1, let original = resources.first, original.type == .photo,
+              let digest = await OriginalDigestRequest().read(original) else { return nil }
+        var updated = sample
+        updated.digest = digest
+        try store.saveDuplicatePrints([updated])
+        return digest
+    }
+}
+
+private final class OriginalDigestRequest: @unchecked Sendable {
+    private let lock = NSLock()
+    private let manager = PHAssetResourceManager.default()
+    private var hash = SHA256()
+    private var receivedData = false
+    private var cancelled = false
+    private var request: PHAssetResourceDataRequestID?
+
+    func read(_ resource: PHAssetResource) async -> Data? {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { callback in
+                let options = PHAssetResourceRequestOptions()
+                options.isNetworkAccessAllowed = false
+                let id = manager.requestData(for: resource, options: options) { chunk in
+                    self.lock.withLock {
+                        self.hash.update(data: chunk)
+                        self.receivedData = self.receivedData || !chunk.isEmpty
+                    }
+                } completionHandler: { error in
+                    let digest: Data? = self.lock.withLock {
+                        guard error == nil, !self.cancelled, self.receivedData else { return nil }
+                        return Data(self.hash.finalize())
+                    }
+                    callback.resume(returning: digest)
+                }
+                let stop = lock.withLock { request = id; return cancelled }
+                if stop { manager.cancelDataRequest(id) }
+            }
+        } onCancel: {
+            let id = self.lock.withLock { self.cancelled = true; return self.request }
+            if let id { self.manager.cancelDataRequest(id) }
+        }
+    }
+}

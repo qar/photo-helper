@@ -13,6 +13,15 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 26) {
                     if organizer.authorization == .authorized {
                         scanSection
+                        NavigationLink {
+                            DuplicateReview(organizer: organizer, access: access)
+                        } label: {
+                            HStack {
+                                Label("重复与相似照片", systemImage: "rectangle.on.rectangle.angled")
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption.bold())
+                            }.contentShape(Rectangle())
+                        }
                         if !organizer.targets.isEmpty { suggestionsSection }
                     } else {
                         ContentUnavailableView {
