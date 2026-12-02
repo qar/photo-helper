@@ -18,7 +18,7 @@ struct LibraryView: View {
                         ContentUnavailableView {
                             Label("连接照片图库", systemImage: "photo.on.rectangle.angled")
                         } description: {
-                            Text("推荐在设备上生成。只有你逐项选择并确认，照片才会加入指定相册。")
+                            Text("推荐在设备上生成。只有你选好照片并确认后，照片才会加入指定相册。")
                         } actions: {
                             if organizer.authorization == .notDetermined {
                                 Button("选择照片访问权限") { Task { await organizer.requestPermission() } }
@@ -92,7 +92,7 @@ struct LibraryView: View {
                     .frame(maxWidth: .infinity).padding(.vertical, 5)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(organizer.targets.isEmpty || organizer.loading)
+            .disabled(organizer.targets.isEmpty || organizer.loading || organizer.approval.isWriting)
         }
     }
 
