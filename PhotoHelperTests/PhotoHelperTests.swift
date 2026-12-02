@@ -2,6 +2,17 @@ import XCTest
 @testable import PhotoHelper
 
 final class PhotoHelperTests: XCTestCase {
+    #if DEBUG && PHOTOHELPER_DEVICE_TESTING
+    @MainActor func testDeviceBuildOpensWithoutAStoreTransaction() async {
+        let access = AccessStore(client: StoreKitClient(), defaults: nil)
+        await access.start()
+        await access.refresh()
+        XCTAssertTrue(access.requireAccess())
+        XCTAssertEqual(access.status, .deviceTesting)
+        XCTAssertFalse(access.presentationRequested)
+    }
+    #endif
+
     let album = AlbumInfo(id: "album", title: "示例", count: 3, coverID: nil)
     let sample = Suggestion(id: "one", version: 1, albumID: "album", distance: 0.3, date: 10)
 

@@ -25,7 +25,11 @@ protocol PurchaseClient: AnyObject {
 @MainActor
 @Observable
 final class AccessStore {
+    #if DEBUG && PHOTOHELPER_DEVICE_TESTING
+    private(set) var status: AccessStatus = .deviceTesting
+    #else
     private(set) var status: AccessStatus = .unknown
+    #endif
     private(set) var products: [PurchaseProduct] = []
     private(set) var isLoadingProducts = false
     private(set) var isBusy = false
@@ -68,6 +72,7 @@ final class AccessStore {
     }
 
     func start() async {
+        guard status != .deviceTesting else { return }
         if updatesTask == nil {
             let updates = client.transactionUpdates()
             updatesTask = Task { [weak self] in
@@ -94,6 +99,7 @@ final class AccessStore {
     }
 
     func refresh() async {
+        guard status != .deviceTesting else { return }
         refreshGeneration += 1
         let generation = refreshGeneration
         do {
@@ -159,6 +165,7 @@ final class AccessStore {
     }
 
     func refreshTime() {
+        guard status != .deviceTesting else { return }
         let date = effectiveNow()
         let updated = transactions.map { AccessPolicy.status(for: $0, at: date) } ?? .unknown
         if status != updated {

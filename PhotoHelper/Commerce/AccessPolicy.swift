@@ -6,10 +6,11 @@ enum AccessStatus: Equatable {
     case trial(expiresAt: Date)
     case expired
     case unlocked
+    case deviceTesting
 
     var allowsOrganizing: Bool {
         switch self {
-        case .trial, .unlocked: return true
+        case .trial, .unlocked, .deviceTesting: return true
         default: return false
         }
     }
