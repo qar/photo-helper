@@ -236,7 +236,7 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertEqual(LibraryEngine.sampleIndices(count: 1), [0])
         XCTAssertEqual(LibraryEngine.sampleIndices(count: 4), [0,1,2,3])
         let indices = LibraryEngine.sampleIndices(count: 44_000)
-        XCTAssertEqual(indices.count, 6)
+        XCTAssertEqual(indices.count, 24)
         XCTAssertEqual(indices.last, 43_999)
     }
 
@@ -264,6 +264,49 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertFalse(LibraryEngine.recommends(best: 0.9, runnerUp: nil))
         XCTAssertFalse(LibraryEngine.recommends(best: 0.37, runnerUp: 0.38))
         XCTAssertTrue(LibraryEngine.recommends(best: 0.37, runnerUp: 0.60))
+    }
+
+    func testOneCatInFitnessSamplesCannotRecommendUnrelatedCats() throws {
+        let planned = 24, cat = 7
+        let keep = AlbumConsensus.representatives(count: planned, planned: planned) { i, j in
+            i == cat || j == cat ? 1.10 : 0.40
+        }
+        XCTAssertEqual(keep, Array(0..<planned).filter { $0 != cat })
+        let catDistances: [Float] = (0..<planned).map { $0 == cat ? 0.04 : 0.98 }
+        let catScore = try XCTUnwrap(AlbumConsensus.score(distances: catDistances, planned: planned))
+        XCTAssertFalse(LibraryEngine.recommends(best: catScore, runnerUp: nil))
+        let workoutScore = try XCTUnwrap(AlbumConsensus.score(distances: keep.map { _ in 0.39 }, planned: planned))
+        XCTAssertTrue(LibraryEngine.recommends(best: workoutScore, runnerUp: nil))
+        XCTAssertNil(AlbumConsensus.score(distances: [0.01], planned: planned))
+        XCTAssertFalse(LibraryEngine.recommends(best: try XCTUnwrap(AlbumConsensus.score(distances: [0.5], planned: 1)), runnerUp: nil))
+        let subjects = Array(repeating: PhotoSubject.other, count: 23) + [.cat]
+        XCTAssertTrue(AlbumConsensus.uncommonPets(in: subjects, planned: planned).contains(.cat))
+        XCTAssertFalse(AlbumConsensus.uncommonPets(in: Array(repeating: .cat, count: 24), planned: planned).contains(.cat))
+        XCTAssertTrue(AlbumConsensus.uncommonPets(in: [.other], planned: planned).isEmpty)
+    }
+
+    func testUpdatedMatchingDropsOldSuggestionsAndKeepsManualSkips() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = try ReviewIndex(url: url)
+        try store.useScope("vision2:fitness")
+        try store.useReferences("old")
+        let skipped = Suggestion(id: "skip", version: 1, albumID: "fitness", distance: 0.1, date: 1)
+        try store.save([ScanRecord(item: sample, reviewed: false), ScanRecord(item: skipped, reviewed: false)])
+        try store.setSkipped([skipped.id], skipped: true)
+        try store.useScope("album-consensus-v2:fitness", upgradingFrom: ["vision2:fitness", "album-consensus-v1:fitness"])
+        XCTAssertTrue(try store.counts().isEmpty)
+        try store.useReferences("new")
+        XCTAssertEqual(try store.versions(), ["skip": 1])
+    }
+
+    func testCollapsedFeaturePrintsCannotVoteForUnrelatedPictures() {
+        let workout = VisualFingerprint(hash: 0, colors: Data(repeating: 140, count: 192))
+        let cat = VisualFingerprint(hash: UInt64.max, colors: Data(repeating: 109, count: 192))
+        XCTAssertNil(AlbumConsensus.verifiedDistance(0, layout: workout, other: cat))
+        XCTAssertNil(AlbumConsensus.verifiedDistance(0.0018, layout: workout, other: cat))
+        XCTAssertEqual(AlbumConsensus.verifiedDistance(0, layout: workout, other: workout), 0)
+        XCTAssertEqual(AlbumConsensus.verifiedDistance(0.40, layout: workout, other: cat), 0.40)
     }
 
     func testSimilarGroupsMatchTheKeeperDirectlyAndPreferFavorites() async {
