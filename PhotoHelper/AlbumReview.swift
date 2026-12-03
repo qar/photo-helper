@@ -42,6 +42,9 @@ struct AlbumReview: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("\(total) 个建议 · 已选 \(queue.selected.count) 项")
                     .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16)
+                if organizer.isScanning {
+                    Text("暂停分析后可全选、预览和归档").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
+                }
                 if queue.items.isEmpty && total == 0 {
                     ContentUnavailableView("暂无候选项目", systemImage: "checkmark.circle")
                 }
@@ -52,10 +55,7 @@ struct AlbumReview: View {
                         } label: {
                             SquareTile(id: item.id, cloud: organizer.allowCloud)
                                 .overlay(alignment: .bottomTrailing) {
-                                    Image(systemName: queue.selected.contains(item.id) ? "checkmark.circle.fill" : "circle")
-                                        .font(.title3).symbolRenderingMode(.palette)
-                                        .foregroundStyle(.white, Color.accentColor)
-                                        .shadow(radius: 2).padding(5)
+                                    PhotoSelectionMark(selected: queue.selected.contains(item.id)).padding(5)
                                 }
                         }
                         .buttonStyle(.plain)
@@ -81,30 +81,7 @@ struct AlbumReview: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 8) {
-                Menu {
-                    ForEach(organizer.filingAlbums) { candidate in
-                        Button(candidate.title) { targetID = candidate.id }
-                    }
-                } label: {
-                    Label(destination.map { "目标相册 · " + $0.title } ?? "选择归档到的普通相册", systemImage: "rectangle.stack")
-                        .font(.subheadline)
-                }.disabled(organizer.approval.isWriting || organizer.filingAlbums.isEmpty)
-                if organizer.filingAlbums.isEmpty {
-                    Text("请先在「照片」中创建一个普通相册。").font(.caption).foregroundStyle(.secondary)
-                }
-                Button {
-                    guard access.requireAccess(), let destination else { return }
-                    organizer.approval.present(album: destination, items: queue.selectedItems)
-                } label: {
-                    if organizer.approval.isWriting {
-                        ProgressView("正在归档…").frame(maxWidth: .infinity)
-                    } else {
-                        Text("预览所选 \(queue.selected.count) 项").frame(maxWidth: .infinity)
-                    }
-                }.buttonStyle(.borderedProminent).disabled(destination == nil || queue.selected.isEmpty || organizer.isScanning || organizer.approval.isWriting)
-                if organizer.isScanning { Text("暂停分析后可全选、预览和归档").font(.caption).foregroundStyle(.secondary) }
-            }.padding(.horizontal).padding(.vertical, 8).background(.bar)
+            if !queue.selected.isEmpty || organizer.approval.isWriting { filingBar }
         }
         .task(id: "\(album.id)-\(organizer.isScanning ? limit : 0)-\(total)-\(loadRevision)") {
             do {
@@ -115,46 +92,76 @@ struct AlbumReview: View {
             } catch { if !Task.isCancelled { message = error.localizedDescription } }
         }
         .sheet(item: Binding(get: { organizer.approval.preview }, set: { if $0 == nil { organizer.approval.cancel() } })) { plan in
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text(plan.album.title).font(.title.bold())
-                        Text("即将把以下 \(plan.items.count) 项加入这个相册。原图会保留在图库中。")
-                            .foregroundStyle(.secondary)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
-                            ForEach(plan.items) { item in
-                                SquareTile(id: item.id, cloud: organizer.allowCloud)
-                            }
-                        }
-                    }.padding()
-                }
-                .navigationTitle("核对归档").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { organizer.approval.cancel() }
-                } }
-                .safeAreaInset(edge: .bottom) {
-                    Button {
-                        Task {
-                            do {
-                                guard access.requireAccess(presentPurchase: false) else {
-                                    organizer.approval.cancel(); access.presentationRequested = true; return
-                                }
-                                guard try await organizer.approval.confirm(id: plan.id, accessAllowed: true,
-                                                                          writer: SystemAlbumWriter()) else { return }
-                                queue.selected.removeAll()
-                                await organizer.didFile(plan.items)
-                                loadRevision += 1
-                            } catch { message = error.localizedDescription }
-                        }
-                    } label: { Text("确认加入「\(plan.album.title)」").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent).padding().background(.bar)
-                }
-            }
+            filingPreview(plan)
         }
         .onDisappear { organizer.approval.cancel() }
         .alert("无法完成操作", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("好") { message = nil }
         } message: { Text(message ?? "") }
+    }
+
+    private var filingBar: some View {
+        VStack(spacing: 6) {
+            Menu {
+                ForEach(organizer.filingAlbums) { candidate in
+                    Button(candidate.title) { targetID = candidate.id }
+                }
+            } label: {
+                Label(destination.map { "目标相册 · " + $0.title } ?? "选择归档到的普通相册", systemImage: "rectangle.stack")
+                    .font(.subheadline)
+            }.disabled(organizer.approval.isWriting || organizer.filingAlbums.isEmpty)
+            if organizer.filingAlbums.isEmpty {
+                Text("请先在「照片」中创建一个普通相册。").font(.caption).foregroundStyle(.secondary)
+            }
+            Button {
+                guard access.requireAccess(), let destination else { return }
+                organizer.approval.present(album: destination, items: queue.selectedItems)
+            } label: {
+                if organizer.approval.isWriting {
+                    ProgressView("正在归档…").frame(maxWidth: .infinity)
+                } else {
+                    Text("预览所选 \(queue.selected.count) 项").frame(maxWidth: .infinity)
+                }
+            }.buttonStyle(.borderedProminent).disabled(destination == nil || queue.selected.isEmpty || organizer.isScanning || organizer.approval.isWriting)
+        }.padding(.horizontal).padding(.vertical, 8).background(.bar)
+    }
+
+    private func filingPreview(_ plan: FilingPlan) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(plan.album.title).font(.title.bold())
+                    Text("即将把以下 \(plan.items.count) 项加入这个相册。原图会保留在图库中。")
+                        .foregroundStyle(.secondary)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
+                        ForEach(plan.items) { item in
+                            SquareTile(id: item.id, cloud: organizer.allowCloud)
+                        }
+                    }
+                }.padding()
+            }
+            .navigationTitle("核对归档").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) {
+                Button("取消") { organizer.approval.cancel() }
+            } }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    Task {
+                        do {
+                            guard access.requireAccess(presentPurchase: false) else {
+                                organizer.approval.cancel(); access.presentationRequested = true; return
+                            }
+                            guard try await organizer.approval.confirm(id: plan.id, accessAllowed: true,
+                                                                      writer: SystemAlbumWriter()) else { return }
+                            queue.selected.removeAll()
+                            await organizer.didFile(plan.items)
+                            loadRevision += 1
+                        } catch { message = error.localizedDescription }
+                    }
+                } label: { Text("确认加入「\(plan.album.title)」").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent).padding().background(.bar)
+            }
+        }
     }
 
     private func changeSkipped(_ ids: Set<String>, skip: Bool) {

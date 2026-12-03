@@ -99,61 +99,85 @@ final class DuplicateReviewModel {
 struct DuplicateReview: View {
     @Bindable var organizer: Organizer
     let access: AccessStore
+    @State private var showExact = true
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var review: DuplicateReviewModel { organizer.duplicates }
 
     var body: some View {
-        List {
-            Section {
-                Picker("检测范围", selection: Binding(get: { review.scope }, set: { review.setScope($0) })) {
-                    Text("个人图库和共享相册").tag(DuplicateScope.all)
-                    Text("仅个人图库").tag(DuplicateScope.personal)
-                    Text("所有共享相册").tag(DuplicateScope.sharedAlbums)
-                    if !organizer.sharedAlbums.isEmpty {
-                        Section("单个共享相册") {
-                            ForEach(organizer.sharedAlbums) { album in
-                                Text(album.title).tag(DuplicateScope.album(album.id))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Menu {
+                    Picker("检测范围", selection: Binding(get: { review.scope }, set: { review.setScope($0) })) {
+                        Text("个人图库和共享相册").tag(DuplicateScope.all)
+                        Text("仅个人图库").tag(DuplicateScope.personal)
+                        Text("所有共享相册").tag(DuplicateScope.sharedAlbums)
+                        if !organizer.sharedAlbums.isEmpty {
+                            Section("单个共享相册") {
+                                ForEach(organizer.sharedAlbums) { Text($0.title).tag(DuplicateScope.album($0.id)) }
                             }
                         }
                     }
-                }.disabled(review.running || review.deleting)
-                Button {
-                    if review.running { review.pause() }
-                    else if access.requireAccess() { review.start(engine: organizer.engine, cloud: organizer.allowCloud) }
                 } label: {
-                    Label(actionTitle, systemImage: review.running ? "pause.circle" : "magnifyingglass")
+                    HStack(spacing: 8) {
+                        Label("检测范围", systemImage: "photo.stack")
+                        Spacer()
+                        Text(scopeTitle).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(review.running || review.deleting)
+                if let result = review.result, !review.running, !result.paused {
+                    HStack {
+                        Text("已检查 \(result.progress.examined) 张照片").font(.subheadline).foregroundStyle(.secondary)
+                        Spacer()
+                        Button { startOrPause() } label: {
+                            Label("重新检测", systemImage: "arrow.clockwise").frame(minHeight: 44)
+                        }.font(.subheadline).disabled(review.deleting)
+                    }
+                } else {
+                    actionButton.buttonStyle(.borderedProminent)
                 }
-                .disabled(review.stopping || review.deleting)
-                Toggle("允许从 iCloud 获取缩略图", isOn: $organizer.allowCloud).disabled(review.running)
                 if review.running {
-                    let p = review.progress
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let groups = p.groupsToCheck {
-                            ProgressView(value: Double(p.groupsChecked), total: Double(max(1, groups)))
-                            Text("核对本机文件 · \(p.groupsChecked) / \(groups) 组")
-                        } else if p.total > 0 {
-                            ProgressView(value: Double(p.examined), total: Double(p.total))
-                            Text("已检测 \(p.examined) / \(p.total) 张")
-                        } else { ProgressView("正在读取图库…") }
+                    scanProgress
+                } else if let result = review.result {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if result.paused {
+                            Text("已暂停 · 已检查 \(result.progress.examined) / \(result.progress.total) 张")
+                        }
+                        if result.progress.unavailable > 0 { Text("\(result.progress.unavailable) 张缩略图暂不可读。") }
                     }.font(.footnote).foregroundStyle(.secondary)
                 }
-                if let problem = review.problem { Text(problem).foregroundStyle(.secondary) }
-            } footer: {
-                if !review.running, let result = review.result {
-                    Text("\(result.paused ? "已暂停" : "检测完成") · 已检查 \(result.progress.examined) / \(result.progress.total) 张")
-                    if result.progress.unavailable > 0 { Text("\(result.progress.unavailable) 张缩略图暂不可读。") }
+                if let problem = review.problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
+                if let result = review.result, !review.running {
+                    Divider()
+                    if result.groups.isEmpty {
+                        ContentUnavailableView(result.paused ? "已检查的照片中暂无候选" : "未发现重复或近似照片",
+                                               systemImage: "photo.on.rectangle.angled")
+                    } else { resultList(result.groups) }
                 }
-            }
-            if let result = review.result, !review.running {
-                if result.groups.isEmpty {
-                    ContentUnavailableView(result.paused ? "已检查的照片中暂无候选" : "未发现重复或近似照片",
-                                           systemImage: "photo.on.rectangle.angled")
-                } else {
-                    section("文件内容相同", groups: result.groups.filter(\.exact))
-                    section("画面近似", groups: result.groups.filter { !$0.exact })
-                }
-            }
+            }.padding(.horizontal, 20).padding(.vertical, 12)
         }
-        .navigationTitle("重复与相似照片").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("重复与相似照片").navigationBarTitleDisplayMode(.large)
+        .onChange(of: review.scope) { _, _ in showExact = true }
+    }
+
+    private var scopeTitle: String {
+        switch review.scope {
+        case .all: return "个人图库和共享相册"
+        case .personal: return "仅个人图库"
+        case .sharedAlbums: return "所有共享相册"
+        case let .album(id): return organizer.sharedAlbums.first { $0.id == id }?.title ?? "共享相册"
+        }
+    }
+
+    private var actionButton: some View {
+        Button { startOrPause() } label: {
+            Label(actionTitle, systemImage: review.running ? "pause" : "magnifyingglass").frame(maxWidth: .infinity)
+        }.controlSize(.large).disabled(review.stopping || review.deleting)
+    }
+
+    private func startOrPause() {
+        if review.running { review.pause() }
+        else if access.requireAccess() { review.start(engine: organizer.engine, cloud: organizer.allowCloud) }
     }
 
     private var actionTitle: String {
@@ -163,24 +187,54 @@ struct DuplicateReview: View {
         return result.paused ? "继续检测" : "重新检测"
     }
 
-    @ViewBuilder private func section(_ title: String, groups: [DuplicateGroup]) -> some View {
-        if !groups.isEmpty {
-            Section("\(title) · \(groups.count) 组") {
-                ForEach(groups) { group in
+    private var scanProgress: some View {
+        let p = review.progress
+        return VStack(alignment: .leading, spacing: 6) {
+            if let groups = p.groupsToCheck {
+                ProgressView(value: Double(p.groupsChecked), total: Double(max(1, groups)))
+                Text("核对本机文件 · \(p.groupsChecked) / \(groups) 组")
+            } else if p.total > 0 {
+                ProgressView(value: Double(p.examined), total: Double(p.total))
+                Text("已检测 \(p.examined) / \(p.total) 张")
+            } else { ProgressView("正在读取图库…") }
+        }.font(.footnote).foregroundStyle(.secondary)
+    }
+
+    private func resultList(_ groups: [DuplicateGroup]) -> some View {
+        let exact = groups.filter(\.exact)
+        let similar = groups.filter { !$0.exact }
+        let hasBoth = !exact.isEmpty && !similar.isEmpty
+        let visible = exact.isEmpty || (!showExact && !similar.isEmpty) ? similar : exact
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(hasBoth ? "检测结果" : (exact.isEmpty ? "画面近似" : "文件内容相同"))
+                .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            if hasBoth {
+                let filter = Picker("结果类型", selection: $showExact) {
+                    Text("文件相同 · \(exact.count) 组").tag(true)
+                    Text("画面近似 · \(similar.count) 组").tag(false)
+                }
+                if typeSize.isAccessibilitySize { filter.pickerStyle(.menu) }
+                else { filter.pickerStyle(.segmented) }
+            }
+            LazyVStack(spacing: 0) {
+                ForEach(visible) { group in
                     NavigationLink {
                         DuplicateGroupView(groupID: group.id, organizer: organizer, access: access)
+                            .toolbar(.hidden, for: .tabBar)
                     } label: {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 12) {
                             HStack(spacing: 2) {
-                                PhotoTile(id: group.keeper.id, cloud: organizer.allowCloud)
-                                PhotoTile(id: group.others.first?.id, cloud: organizer.allowCloud)
-                            }.frame(width: 90, height: 44).clipShape(RoundedRectangle(cornerRadius: 5))
-                            VStack(alignment: .leading) {
+                                PhotoTile(id: group.keeper.id, cloud: organizer.allowCloud).frame(width: 44, height: 52)
+                                PhotoTile(id: group.others.first?.id, cloud: organizer.allowCloud).frame(width: 44, height: 52)
+                            }.clipShape(RoundedRectangle(cornerRadius: 6))
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text("\(group.others.count + 1) 张照片").font(.headline)
                                 if let date = group.keeper.date { Text(date, style: .date).font(.caption).foregroundStyle(.secondary) }
                             }
-                        }
-                    }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                        }.padding(.vertical, 7).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                 }
             }
         }
@@ -192,6 +246,7 @@ private struct DuplicateGroupView: View {
     let organizer: Organizer
     let access: AccessStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var inspecting: DuplicatePhoto?
     @State private var selected: Set<String> = []
     @State private var errorMessage: String?
@@ -204,7 +259,7 @@ private struct DuplicateGroupView: View {
             if let group, let result = review.result {
                 let eligible = Set(group.others.filter(result.canSelectForDeletion).map(\.id))
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 16) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 210 : 144), spacing: 8)], alignment: .leading, spacing: 16) {
                         ForEach([group.keeper] + group.others) { photo in
                             VStack(alignment: .leading, spacing: 4) {
                                 Button { inspecting = photo } label: {
@@ -214,16 +269,15 @@ private struct DuplicateGroupView: View {
                                 .overlay(alignment: .bottomTrailing) {
                                     if eligible.contains(photo.id) {
                                         Button { toggle(photo.id) } label: {
-                                            Image(systemName: selected.contains(photo.id) ? "checkmark.circle.fill" : "circle")
-                                                .font(.title2).symbolRenderingMode(.palette).foregroundStyle(.white, Color.accentColor)
-                                                .shadow(radius: 2).frame(width: 44, height: 44).contentShape(Rectangle())
+                                            PhotoSelectionMark(selected: selected.contains(photo.id))
+                                                .frame(width: 44, height: 44).contentShape(Rectangle())
                                         }.buttonStyle(.plain)
                                         .accessibilityLabel(selected.contains(photo.id) ? "取消选择这张照片" : "选择这张照片待删除")
                                         .accessibilityAddTraits(selected.contains(photo.id) ? .isSelected : [])
                                     }
                                 }
                                 Text(label(for: photo)).font(.subheadline.bold())
-                                details(photo).font(.caption).foregroundStyle(.secondary)
+                                photoProperties(photo).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }.padding()
@@ -236,14 +290,14 @@ private struct DuplicateGroupView: View {
                     }
                 } }
                 .safeAreaInset(edge: .bottom) {
-                    if !eligible.isEmpty {
-                        Button(role: .destructive) {
+                    if !selected.isEmpty || review.deleting {
+                        Button {
                             guard access.requireAccess() else { return }
                             review.previewDeletion(groupID: groupID, selected: selected)
                         } label: {
                             Label(review.deleting ? "正在删除…" : "核对删除 \(selected.count) 张", systemImage: "trash")
                                 .frame(maxWidth: .infinity)
-                        }.buttonStyle(.borderedProminent).tint(.red).disabled(selected.isEmpty || review.deleting)
+                        }.buttonStyle(.borderedProminent).disabled(selected.isEmpty || review.deleting)
                             .padding().background(.bar)
                     }
                 }
@@ -327,9 +381,13 @@ private struct DuplicateGroupView: View {
     }
 
     @ViewBuilder private func details(_ photo: DuplicatePhoto) -> some View {
-        if photo.isShared { Label("共享相册", systemImage: "person.2") }
         if let date = photo.date { Text(date.formatted(date: .abbreviated, time: .standard)) }
+        photoProperties(photo)
+    }
+
+    private func photoProperties(_ photo: DuplicatePhoto) -> some View {
         HStack(spacing: 5) {
+            if photo.isShared { Image(systemName: "person.2").accessibilityLabel("共享相册") }
             if photo.favorite { Image(systemName: "heart.fill").accessibilityLabel("已收藏") }
             if photo.live { Image(systemName: "livephoto").accessibilityLabel("实况照片") }
             Text("\(String(photo.width)) × \(String(photo.height))")
