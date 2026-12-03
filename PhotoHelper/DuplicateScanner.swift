@@ -51,24 +51,21 @@ struct DuplicateResult {
     let groups: [DuplicateGroup]
     let progress: DuplicateProgress
     let paused: Bool
-    let keeperIDs: Set<String>
-
-    init(groups: [DuplicateGroup], progress: DuplicateProgress, paused: Bool) {
-        self.groups = groups
-        self.progress = progress
-        self.paused = paused
-        keeperIDs = Set(groups.map(\.keeper.id))
-    }
-
-    func canSelectForDeletion(_ photo: DuplicatePhoto) -> Bool {
-        photo.canDelete && !photo.favorite && !keeperIDs.contains(photo.id)
-    }
-
     func removing(_ ids: Set<String>) -> Self {
+        // An exact group's representative may also be a candidate in a visual group.
+        var replacements: [String: DuplicatePhoto] = [:]
+        for group in groups where group.exact && ids.contains(group.keeper.id) {
+            replacements[group.keeper.id] = group.others.first { !ids.contains($0.id) }
+        }
         let remaining = groups.compactMap { group -> DuplicateGroup? in
-            let others = group.others.filter { !ids.contains($0.id) }
-            guard !ids.contains(group.keeper.id), !others.isEmpty else { return nil }
-            return DuplicateGroup(keeper: group.keeper, others: others, exact: group.exact)
+            let keeper = ids.contains(group.keeper.id) ? replacements[group.keeper.id] : group.keeper
+            guard let keeper else { return nil }
+            let others = group.others.compactMap { photo -> DuplicatePhoto? in
+                if photo.id == keeper.id { return nil }
+                if !ids.contains(photo.id) { return photo }
+                return group.exact ? nil : replacements[photo.id]
+            }
+            return others.isEmpty ? nil : DuplicateGroup(keeper: keeper, others: others, exact: group.exact)
         }
         return Self(groups: remaining, progress: progress, paused: paused)
     }

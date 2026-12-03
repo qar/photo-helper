@@ -98,6 +98,10 @@ struct DuplicateGroup: Identifiable {
     let others: [DuplicatePhoto]
     let exact: Bool
     var id: String { (exact ? "file:" : "visual:") + keeper.id }
+
+    func canSelectForDeletion(_ photo: DuplicatePhoto) -> Bool {
+        photo.id != keeper.id && photo.canDelete && !photo.favorite
+    }
 }
 
 enum DuplicateMatcher {

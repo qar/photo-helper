@@ -248,6 +248,7 @@ private struct DuplicateGroupView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var inspecting: DuplicatePhoto?
+    @State private var singleDeletionID: String?
     @State private var selected: Set<String> = []
     @State private var errorMessage: String?
 
@@ -256,8 +257,8 @@ private struct DuplicateGroupView: View {
 
     var body: some View {
         Group {
-            if let group, let result = review.result {
-                let eligible = Set(group.others.filter(result.canSelectForDeletion).map(\.id))
+            if let group {
+                let eligible = Set(group.others.filter(group.canSelectForDeletion).map(\.id))
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 210 : 144), spacing: 8)], alignment: .leading, spacing: 16) {
                         ForEach([group.keeper] + group.others) { photo in
@@ -290,7 +291,11 @@ private struct DuplicateGroupView: View {
                     }
                 } }
                 .safeAreaInset(edge: .bottom) {
-                    if !selected.isEmpty || review.deleting {
+                    if eligible.isEmpty {
+                        Label(group.others.allSatisfy(\.favorite) ? "其余照片均已收藏" : "其余照片已收藏或仅有读取权限",
+                              systemImage: "info.circle")
+                            .font(.footnote).foregroundStyle(.secondary).padding()
+                    } else if !selected.isEmpty || review.deleting {
                         Button {
                             guard access.requireAccess() else { return }
                             review.previewDeletion(groupID: groupID, selected: selected)
@@ -304,18 +309,23 @@ private struct DuplicateGroupView: View {
             } else { ContentUnavailableView("这组已处理", systemImage: "checkmark.circle") }
         }
         .navigationTitle(group?.exact == true ? "文件内容相同" : "画面近似").navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $inspecting) { photo in
+        .sheet(item: $inspecting, onDismiss: {
+            guard let id = singleDeletionID else { return }
+            singleDeletionID = nil
+            review.previewDeletion(groupID: groupID, selected: [id])
+        }) { photo in
             NavigationStack {
                 VStack(spacing: 12) {
                     PhotoTile(id: photo.id, cloud: organizer.allowCloud, fit: true, pixels: 1600)
                     details(photo).font(.subheadline).foregroundStyle(.secondary)
-                    if review.result?.canSelectForDeletion(photo) == true {
+                    if group?.canSelectForDeletion(photo) == true {
                         Button {
-                            toggle(photo.id)
+                            guard access.requireAccess() else { return }
+                            singleDeletionID = photo.id
                             inspecting = nil
                         } label: {
-                            Label(selected.contains(photo.id) ? "取消选中" : "选作删除", systemImage: "checkmark.circle")
-                        }
+                            Label("核对删除这张", systemImage: "trash").frame(maxWidth: .infinity)
+                        }.buttonStyle(.bordered)
                     }
                 }.padding()
                 .navigationTitle(label(for: photo)).navigationBarTitleDisplayMode(.inline)
@@ -374,7 +384,7 @@ private struct DuplicateGroupView: View {
     }
 
     private func label(for photo: DuplicatePhoto) -> String {
-        if photo.favorite || review.result?.keeperIDs.contains(photo.id) == true { return "建议保留" }
+        if photo.favorite || group?.keeper.id == photo.id { return "建议保留" }
         if !photo.canDelete { return photo.isShared ? "共享照片 · 只读" : "照片只读" }
         if photo.isShared && group?.exact == true { return "相同的共享副本" }
         return group?.exact == true ? "可删除的副本" : "建议对比"
