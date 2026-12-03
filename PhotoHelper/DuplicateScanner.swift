@@ -2,6 +2,37 @@ import CryptoKit
 import Foundation
 import Photos
 
+enum DuplicateScope: Hashable {
+    case all, personal, sharedAlbums, album(String)
+
+    private var onlyShared: Bool {
+        switch self {
+        case .album, .sharedAlbums: return true
+        case .all, .personal: return false
+        }
+    }
+
+    func isSharedSource(_ asset: PHAsset) -> Bool { onlyShared || asset.sourceType.contains(.typeCloudShared) }
+
+    func fetchPhotos() throws -> PHFetchResult<PHAsset> {
+        let options = PHFetchOptions()
+        options.includeAllBurstAssets = true
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        switch self {
+        case .all: options.includeAssetSourceTypes = [.typeUserLibrary, .typeCloudShared]
+        case .personal: options.includeAssetSourceTypes = .typeUserLibrary
+        case .sharedAlbums: options.includeAssetSourceTypes = .typeCloudShared
+        case let .album(id):
+            guard let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject,
+                  album.assetCollectionSubtype == .albumCloudShared else { throw LibraryProblem.unavailable }
+            options.includeAssetSourceTypes = [.typeUserLibrary, .typeCloudShared]
+            options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+            return PHAsset.fetchAssets(in: album, options: options)
+        }
+        return PHAsset.fetchAssets(with: .image, options: options)
+    }
+}
+
 struct CachedDuplicatePrint {
     let version: Double
     let visual: VisualFingerprint
@@ -29,15 +60,13 @@ private struct OriginalCandidateKey: Hashable {
 }
 
 extension LibraryEngine {
-    func detectDuplicates(cloud: Bool, report: @Sendable (DuplicateProgress) async -> Void) async throws -> DuplicateResult {
+    func detectDuplicates(scope: DuplicateScope = .all, cloud: Bool,
+                          report: @Sendable (DuplicateProgress) async -> Void) async throws -> DuplicateResult {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { throw LibraryProblem.permission }
         let store = try localIndex()
         let cache = try store.duplicatePrints()
         var obsolete = Set(cache.keys)
-        let options = PHFetchOptions()
-        options.includeAllBurstAssets = true
-        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        let assets = PHAsset.fetchAssets(with: .image, options: options)
+        let assets = try scope.fetchPhotos()
         var progress = DuplicateProgress(total: assets.count)
         var samples: [DuplicateSample] = []
         var pending: [DuplicateSample] = []
@@ -47,7 +76,8 @@ extension LibraryEngine {
             let asset = assets.object(at: index)
             let id = asset.localIdentifier, version = asset.indexVersion
             let photo = DuplicatePhoto(id: id, date: asset.creationDate, width: asset.pixelWidth, height: asset.pixelHeight,
-                                       favorite: asset.isFavorite, live: asset.mediaSubtypes.contains(.photoLive))
+                                       favorite: asset.isFavorite, live: asset.mediaSubtypes.contains(.photoLive),
+                                       isShared: scope.isSharedSource(asset))
             if let cached = cache[id], cached.version == version {
                 samples.append(DuplicateSample(photo: photo, visual: cached.visual, version: version, digest: cached.digest))
                 obsolete.remove(id)
@@ -67,7 +97,7 @@ extension LibraryEngine {
             }
         }
         try store.saveDuplicatePrints(pending)
-        if progress.examined == assets.count { try store.pruneDuplicatePrints(obsolete) }
+        if scope == .all, progress.examined == assets.count { try store.pruneDuplicatePrints(obsolete) }
         let matches = DuplicateMatcher.groups(samples)
         progress.groupsToCheck = matches.count
         await report(progress)
@@ -111,7 +141,7 @@ extension LibraryEngine {
     private func originalDigest(for sample: DuplicateSample, store: ReviewIndex) async throws -> Data? {
         if let digest = sample.digest { return digest }
         guard !Task.isCancelled, !sample.photo.live,
-              let asset = PHAsset.fetchAssets(withLocalIdentifiers: [sample.photo.id], options: nil).firstObject,
+              let asset = PHAsset.readableAsset(withID: sample.photo.id),
               asset.indexVersion == sample.version else { return nil }
         let resources = PHAssetResource.assetResources(for: asset)
         // An edited photo, a RAW pair or a Live Photo can carry distinct adjustments or motion.

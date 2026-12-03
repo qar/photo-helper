@@ -72,8 +72,10 @@ struct DuplicatePhoto: Identifiable {
     let height: Int
     let favorite: Bool
     let live: Bool
+    var isShared = false
 
     func preferred(to other: Self) -> Bool {
+        if isShared != other.isShared { return !isShared }
         if favorite != other.favorite { return favorite }
         if live != other.live { return live }
         let area = width * height, otherArea = other.width * other.height

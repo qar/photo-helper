@@ -18,14 +18,13 @@ actor LibraryEngine {
 
     func catalog() throws -> (albums: [AlbumInfo], count: Int, recent: [String]) {
         try checkAccess()
-        let fetch = regularAlbums()
         var albums: [AlbumInfo] = []
-        for i in 0..<fetch.count {
-            let album = fetch.object(at: i)
-            guard album.canPerform(.addContent) else { continue }
-            let members = PHAsset.fetchAssets(in: album, options: nil)
+        for album in albumCollections() {
+            let shared = album.assetCollectionSubtype == .albumCloudShared
+            guard shared || album.canPerform(.addContent) else { continue }
+            let members = PHAsset.fetchAssets(in: album, options: shared ? mediaOptions(shared: true) : nil)
             albums.append(AlbumInfo(id: album.localIdentifier, title: album.localizedTitle ?? "未命名相册",
-                                    count: members.count, coverID: members.firstObject?.localIdentifier))
+                                    count: members.count, coverID: members.firstObject?.localIdentifier, isShared: shared))
         }
         let assets = PHAsset.fetchAssets(with: mediaOptions())
         return (albums.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }, assets.count,
@@ -55,16 +54,17 @@ actor LibraryEngine {
               report: @Sendable (ScanProgress) async -> Void) async throws {
         try checkAccess()
         let store = try store(for: targets)
-        let allAlbums = regularAlbums()
         var filed: Set<String> = []
         var examples: [(String, VNFeaturePrintObservation)] = []
         var referenceKeys: [String] = []
-        for i in 0..<allAlbums.count {
+        for album in albumCollections() {
             try Task.checkCancellation()
-            let album = allAlbums.object(at: i)
-            let assets = PHAsset.fetchAssets(in: album, options: mediaOptions())
-            assets.enumerateObjects { asset, _, _ in filed.insert(asset.localIdentifier) }
-            if targets.contains(album.localIdentifier) && album.canPerform(.addContent) {
+            let shared = album.assetCollectionSubtype == .albumCloudShared
+            let useAsReference = targets.contains(album.localIdentifier) && (shared || album.canPerform(.addContent))
+            if shared && !useAsReference { continue }
+            let assets = PHAsset.fetchAssets(in: album, options: mediaOptions(shared: shared))
+            if !shared { assets.enumerateObjects { asset, _, _ in filed.insert(asset.localIdentifier) } }
+            if useAsReference {
                 for n in Self.sampleIndices(count: assets.count) {
                     try Task.checkCancellation()
                     let source = assets.object(at: n)
@@ -175,12 +175,18 @@ actor LibraryEngine {
         return request.results?.first
     }
 
-    private func regularAlbums() -> PHFetchResult<PHAssetCollection> {
-        PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
+    private func albumCollections() -> [PHAssetCollection] {
+        var albums: [PHAssetCollection] = []
+        for subtype in [PHAssetCollectionSubtype.albumRegular, .albumCloudShared] {
+            let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: subtype, options: nil)
+            collections.enumerateObjects { album, _, _ in albums.append(album) }
+        }
+        return albums
     }
 
-    private func mediaOptions() -> PHFetchOptions {
+    private func mediaOptions(shared: Bool = false) -> PHFetchOptions {
         let options = PHFetchOptions()
+        if shared { options.includeAssetSourceTypes = [.typeUserLibrary, .typeCloudShared] }
         options.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d",
                                        PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]

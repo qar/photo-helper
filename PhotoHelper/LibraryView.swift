@@ -159,7 +159,10 @@ struct TargetPicker: View {
                                     .frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 5))
                                 VStack(alignment: .leading) {
                                     Text(album.title).foregroundStyle(.primary)
-                                    Text("\(album.count) 个项目").foregroundStyle(.secondary).font(.caption)
+                                    HStack(spacing: 6) {
+                                        if album.isShared { Label("共享相册", systemImage: "person.2") }
+                                        Text("\(album.count) 个项目")
+                                    }.foregroundStyle(.secondary).font(.caption)
                                 }
                                 Spacer()
                                 Image(systemName: chosen.contains(album.id) ? "checkmark.circle.fill" : "circle")
@@ -168,7 +171,7 @@ struct TargetPicker: View {
                     }
                 } header: { Text("以这些相册里的项目作参考") }
                 if organizer.albums.allSatisfy({ $0.count == 0 }) {
-                    Text("请先在苹果「照片」里建立普通相册并加入几张示例照片，然后回来刷新。")
+                    Text("暂无可用示例。请在「照片」中检查普通相册或已加入的共享相册，再回来刷新。")
                         .foregroundStyle(.secondary)
                 }
             }.navigationTitle("参考相册").searchable(text: $query, prompt: "搜索相册")

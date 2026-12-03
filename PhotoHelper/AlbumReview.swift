@@ -28,11 +28,14 @@ struct AlbumReview: View {
     let access: AccessStore
     @State private var queue = ReviewSelection()
     @State private var limit = 60
-    @State private var target: AlbumInfo?
+    @State private var targetID: String?
     @State private var loadRevision = 0
     @State private var message: String?
     @State private var lastSkipped: Set<String> = []
     private var total: Int { organizer.counts[album.id] ?? 0 }
+    private var destination: AlbumInfo? {
+        organizer.filingAlbums.first { $0.id == (targetID ?? album.id) }
+    }
 
     var body: some View {
         ScrollView {
@@ -80,15 +83,18 @@ struct AlbumReview: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
                 Menu {
-                    ForEach(organizer.chosenAlbums) { candidate in
-                        Button(candidate.title) { target = candidate }
+                    ForEach(organizer.filingAlbums) { candidate in
+                        Button(candidate.title) { targetID = candidate.id }
                     }
                 } label: {
-                    Label("目标相册 · \((target ?? album).title)", systemImage: "rectangle.stack")
+                    Label(destination.map { "目标相册 · " + $0.title } ?? "选择归档到的普通相册", systemImage: "rectangle.stack")
                         .font(.subheadline)
-                }.disabled(organizer.approval.isWriting)
+                }.disabled(organizer.approval.isWriting || organizer.filingAlbums.isEmpty)
+                if organizer.filingAlbums.isEmpty {
+                    Text("请先在「照片」中创建一个普通相册。").font(.caption).foregroundStyle(.secondary)
+                }
                 Button {
-                    guard access.requireAccess(), let destination = organizer.albums.first(where: { $0.id == (target ?? album).id }) else { return }
+                    guard access.requireAccess(), let destination else { return }
                     organizer.approval.present(album: destination, items: queue.selectedItems)
                 } label: {
                     if organizer.approval.isWriting {
@@ -96,7 +102,7 @@ struct AlbumReview: View {
                     } else {
                         Text("预览所选 \(queue.selected.count) 项").frame(maxWidth: .infinity)
                     }
-                }.buttonStyle(.borderedProminent).disabled(queue.selected.isEmpty || organizer.isScanning || organizer.approval.isWriting)
+                }.buttonStyle(.borderedProminent).disabled(destination == nil || queue.selected.isEmpty || organizer.isScanning || organizer.approval.isWriting)
                 if organizer.isScanning { Text("暂停分析后可全选、预览和归档").font(.caption).foregroundStyle(.secondary) }
             }.padding(.horizontal).padding(.vertical, 8).background(.bar)
         }
