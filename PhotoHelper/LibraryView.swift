@@ -277,7 +277,12 @@ struct TargetPicker: View {
                                 .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 5))
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(album.title)
-                                Text("\(album.count) 个项目").foregroundStyle(.secondary).font(.caption)
+                                if album.isShared {
+                                    Text("\(album.count) 个项目 · \(album.canAddContent ? "可直接归档" : "仅可作参考")")
+                                        .foregroundStyle(.secondary).font(.caption)
+                                } else {
+                                    Text("\(album.count) 个项目").foregroundStyle(.secondary).font(.caption)
+                                }
                             }
                             Spacer()
                             Image(systemName: chosen.contains(album.id) ? "checkmark.circle.fill" : "circle")
