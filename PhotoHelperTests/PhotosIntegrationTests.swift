@@ -229,7 +229,7 @@ final class PhotosIntegrationTests: XCTestCase {
         let expected = candidates.subtracting([untouched.id])
         XCTAssertEqual(selection.selected, expected)
         let gate = ReviewApproval()
-        gate.present(album: album, items: selection.selectedItems)
+        gate.present(.existing(album), items: selection.selectedItems)
         let cancelled = try XCTUnwrap(gate.preview)
         XCTAssertEqual(Set(cancelled.items.map(\.id)), expected)
         XCTAssertEqual(members(), [referenceID])
@@ -237,13 +237,13 @@ final class PhotosIntegrationTests: XCTestCase {
         let cancelledResult = try await gate.confirm(id: cancelled.id, accessAllowed: true, writer: SystemAlbumWriter())
         XCTAssertFalse(cancelledResult)
         XCTAssertEqual(members(), [referenceID])
-        gate.present(album: album, items: selection.selectedItems)
+        gate.present(.existing(album), items: selection.selectedItems)
         let accepted = try XCTUnwrap(gate.preview)
         let acceptedResult = try await gate.confirm(id: accepted.id, accessAllowed: true, writer: SystemAlbumWriter())
         XCTAssertTrue(acceptedResult)
         XCTAssertEqual(members(), expected.union([referenceID]))
         selection.toggleAll()
-        gate.present(album: album, items: selection.selectedItems)
+        gate.present(.existing(album), items: selection.selectedItems)
         let stale = try XCTUnwrap(gate.preview)
         do {
             try await gate.confirm(id: stale.id, accessAllowed: true, writer: SystemAlbumWriter())
@@ -254,6 +254,89 @@ final class PhotosIntegrationTests: XCTestCase {
         try await engine.scan(targets: targets, allowCloud: false) { _ in }
         let after = try await engine.suggestions(for: albumID, targets: targets)
         XCTAssertEqual(Set(after.map(\.id)).intersection(candidates), [untouched.id])
+        #endif
+    }
+
+    func testTemporaryAlbumCreatesOneRegularAlbumOnlyAfterValidConfirmation() async throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("Fixture albums require the dedicated simulator.")
+        #else
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: URL.documentsDirectory
+            .appendingPathComponent("allow-photo-helper-test-fixtures").path))
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { ctx in
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        let suffix = UUID().uuidString
+        var referenceID = ""
+        var assetIDs: [String] = []
+        try PHPhotoLibrary.shared().performChangesAndWait {
+            let reference = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "参考 \(suffix)")
+            referenceID = reference.placeholderForCreatedAssetCollection.localIdentifier
+            for index in 0..<4 {
+                guard let item = PHAssetChangeRequest.creationRequestForAsset(from: image).placeholderForCreatedAsset else { continue }
+                assetIDs.append(item.localIdentifier)
+                if index == 0 { reference.addAssets([item] as NSArray) }
+            }
+        }
+        guard assetIDs.count == 4 else { return XCTFail("Missing fixture photos") }
+        func regularAlbumIDs() -> Set<String> {
+            let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
+            return Set((0..<albums.count).map { albums.object(at: $0).localIdentifier })
+        }
+        func members(_ album: PHAssetCollection) -> Set<String> {
+            let assets = PHAsset.fetchAssets(in: album, options: nil)
+            return Set((0..<assets.count).map { assets.object(at: $0).localIdentifier })
+        }
+        let reference = try XCTUnwrap(PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [referenceID], options: nil).firstObject)
+        let candidates = try assetIDs.dropFirst().map { id in
+            let asset = try XCTUnwrap(PHAsset.readableAsset(withID: id))
+            return Suggestion(id: id, version: asset.indexVersion, albumID: referenceID, distance: 0.2, date: 0)
+        }
+        let selection = Array(candidates.prefix(2))
+        let before = regularAlbumIDs()
+        let imageCount = PHAsset.fetchAssets(with: .image, options: nil).count
+        let gate = ReviewApproval()
+        let writer = SystemAlbumWriter()
+        let destination = FilingDestination.temporary(title: "待共享 \(suffix)")
+        gate.present(destination, items: selection)
+        let cancelled = try XCTUnwrap(gate.preview)
+        gate.cancel()
+        let cancelledResult = try await gate.confirm(id: cancelled.id, accessAllowed: true, writer: writer)
+        XCTAssertFalse(cancelledResult)
+        XCTAssertEqual(regularAlbumIDs(), before)
+        gate.present(destination, items: selection)
+        let accepted = try XCTUnwrap(gate.preview)
+        let title = "已核对 \(suffix)"
+        let created = try await gate.confirm(id: accepted.id, accessAllowed: true, writer: writer, temporaryTitle: title)
+        XCTAssertTrue(created)
+        let newIDs = regularAlbumIDs().subtracting(before)
+        XCTAssertEqual(newIDs.count, 1)
+        let album = try XCTUnwrap(PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: Array(newIDs), options: nil).firstObject)
+        XCTAssertEqual(album.localizedTitle, title)
+        XCTAssertEqual(members(album), Set(selection.map(\.id)))
+
+        let unfiled = candidates[2]
+        gate.present(destination, items: [unfiled])
+        let sameName = try XCTUnwrap(gate.preview)
+        do {
+            _ = try await gate.confirm(id: sameName.id, accessAllowed: true, writer: writer, temporaryTitle: title.lowercased())
+            XCTFail("A second album was created under the same name")
+        } catch LibraryProblem.albumTitleInUse { }
+        let stale = Suggestion(id: unfiled.id, version: unfiled.version.nextUp, albumID: referenceID, distance: 0.2, date: 0)
+        for invalidSelection in [[unfiled, selection[0]], [stale]] {
+            gate.present(.temporary(title: "过期 \(suffix)"), items: invalidSelection)
+            let invalid = try XCTUnwrap(gate.preview)
+            do {
+                _ = try await gate.confirm(id: invalid.id, accessAllowed: true, writer: writer)
+                XCTFail("A stale selection created an album")
+            } catch LibraryProblem.changed { }
+        }
+        XCTAssertEqual(regularAlbumIDs(), before.union(newIDs))
+        XCTAssertEqual(members(reference), [assetIDs[0]])
+        XCTAssertEqual(members(album), Set(selection.map(\.id)))
+        XCTAssertEqual(PHAsset.fetchAssets(withLocalIdentifiers: assetIDs, options: nil).count, 4)
+        XCTAssertEqual(PHAsset.fetchAssets(with: .image, options: nil).count, imageCount)
         #endif
     }
 
