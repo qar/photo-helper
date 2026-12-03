@@ -126,11 +126,13 @@ final class PhotosIntegrationTests: XCTestCase {
         }
         var albumID = ""
         var sampleIDs: [String] = []
+        let newestFixtureDate = Date().addingTimeInterval(3_600)
         try PHPhotoLibrary.shared().performChangesAndWait {
             let album = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "相册助手测试 \(suffix)")
             albumID = album.placeholderForCreatedAssetCollection.localIdentifier
             for n in 0..<66 {
                 let create = PHAssetChangeRequest.creationRequestForAsset(from: image)
+                create.creationDate = newestFixtureDate.addingTimeInterval(Double(n))
                 guard let made = create.placeholderForCreatedAsset else { continue }
                 sampleIDs.append(made.localIdentifier)
                 if n == 0 { album.addAssets([made] as NSArray) }
@@ -148,6 +150,42 @@ final class PhotosIntegrationTests: XCTestCase {
             let assets = PHAsset.fetchAssets(in: collection, options: nil)
             return Set((0..<assets.count).map { assets.object(at: $0).localIdentifier })
         }
+        let tail = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let partialScan = Task {
+            try await engine.scan(targets: targets, allowCloud: false) { update in
+                guard case .matching = update.phase, update.reel.processed > 0,
+                      let focus = update.reel.focus, candidates.contains(focus.id),
+                      focus.suggestedAlbumID == album.id else { return }
+                let matches = (0..<update.reel.processed).filter {
+                    update.reel.photo(at: $0).suggestedAlbumID == album.id
+                }
+                // The most recent match has not reached the review queue yet.
+                guard matches.count > (update.pending[album.id]?.count ?? 0) else { return }
+                tail.continuation.yield(focus.id)
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        do {
+            try await partialScan.value
+            XCTFail("The scan finished without pausing on an uncommitted suggestion")
+        } catch is CancellationError { }
+        tail.continuation.finish()
+        var tailItems = tail.stream.makeAsyncIterator()
+        let lastProcessed = await tailItems.next()
+        let tailID = try XCTUnwrap(lastProcessed)
+        let reopened = LibraryEngine()
+        let paused = try await reopened.archiveState(for: targets)
+        let run = try XCTUnwrap(paused.runID)
+        let partial = try await reopened.suggestions(for: album.id, targets: targets)
+        XCTAssertTrue(partial.contains { $0.id == tailID })
+        try await reopened.discardArchiveRun(run)
+        let discarded = try await reopened.archiveState(for: targets)
+        XCTAssertNil(discarded.runID)
+        let remaining = try await reopened.suggestions(for: album.id, targets: targets)
+        XCTAssertTrue(remaining.isEmpty)
+        XCTAssertEqual(members(), [referenceID])
+        XCTAssertEqual(PHAsset.fetchAssets(withLocalIdentifiers: sampleIDs, options: nil).count, 66)
+
         let updates = AsyncStream<ScanProgress>.makeStream()
         try await engine.scan(targets: targets, allowCloud: false) { updates.continuation.yield($0) }
         updates.continuation.finish()

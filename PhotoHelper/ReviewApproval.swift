@@ -17,13 +17,14 @@ struct FilingPlan: Identifiable {
 }
 
 enum LibraryProblem: LocalizedError {
-    case permission, unavailable, readOnly, changed, noReferences, noSelection
+    case permission, unavailable, readOnly, changed, missingReferences, noReferences, noSelection
     var errorDescription: String? {
         switch self {
         case .permission: return "需要完整照片访问权限，才能整理现有相册。"
         case .unavailable: return "目标相册已不可用，请重新选择。"
         case .readOnly: return "当前无法向这个相册添加照片。"
         case .changed: return "照片或相册已变更。请刷新后重新核对。"
+        case .missingReferences: return "部分参考相册暂不可用。请刷新图库或重新选择参考相册。"
         case .noReferences: return "选中的相册没有可读取的参考图。请换一个相册，或允许读取 iCloud 缩略图。"
         case .noSelection: return "请先选择要加入相册的照片。"
         }

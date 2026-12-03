@@ -84,6 +84,21 @@ actor LibraryEngine {
         return try store(for: targets).pendingAlbums()
     }
 
+    func archiveState(for targets: Set<String>) throws -> (runID: String?, pending: [String: PendingAlbumSummary]) {
+        try checkAccess()
+        let store = try store(for: targets)
+        return try (store.activeArchiveRun(), store.pendingAlbums())
+    }
+
+    func discardArchiveRun(_ id: String) throws {
+        try localIndex().discardArchiveRun(id)
+    }
+
+    func discardSuggestions(_ items: [Suggestion]) throws {
+        try checkAccess()
+        try localIndex().discardSuggestions(items)
+    }
+
     func suggestions(for albumID: String, targets: Set<String>, limit: Int? = nil) throws -> [Suggestion] {
         try checkAccess()
         return try store(for: targets).suggestions(in: albumID, limit: limit)
@@ -108,6 +123,7 @@ actor LibraryEngine {
               report: @Sendable (ScanProgress) async -> Void) async throws {
         try checkAccess()
         let store = try store(for: targets)
+        let runID = try store.beginArchiveRun()
         var filed: Set<String> = []
         var referenceAlbums: [ReferenceAlbum] = []
         var referenceKeys: [String] = []
@@ -126,6 +142,7 @@ actor LibraryEngine {
             }
             if useAsReference { referenceInputs.append((album, assets, Self.sampleIndices(count: assets.count))) }
         }
+        guard referenceInputs.count == targets.count else { throw LibraryProblem.missingReferences }
         progress.reel = ArchivePhotoReel(ids: referenceInputs.flatMap { input in
             input.indices.map { input.assets.object(at: $0).localIdentifier }
         })
@@ -152,9 +169,9 @@ actor LibraryEngine {
             }
         }
         try Task.checkCancellation()
+        guard !referenceAlbums.isEmpty else { throw LibraryProblem.noReferences }
         let digest = SHA256.hash(data: Data(referenceKeys.sorted().joined(separator: "\n").utf8))
         try store.useReferences(Data(digest).base64EncodedString())
-        guard !referenceAlbums.isEmpty else { throw LibraryProblem.noReferences }
 
         let assets = PHAsset.fetchAssets(with: mediaOptions())
         progress.total = assets.count
@@ -162,7 +179,8 @@ actor LibraryEngine {
         await report(progress)
         nextUpdate = clock.now.advanced(by: displayInterval)
         let versions = try store.versions()
-        var obsolete = Set(versions.keys)
+        let baselineOnly = try store.baselineOnlyVersions()
+        var obsolete = Set(versions.keys).union(baselineOnly.keys)
         var pending: [(index: Int, id: String)] = []
         for i in 0..<assets.count {
             if i.isMultiple(of: 200) {
@@ -177,10 +195,12 @@ actor LibraryEngine {
                 let asset = assets.object(at: i)
                 let id = asset.localIdentifier
                 guard !filed.contains(id) else { return }
-                if versions[id] == asset.indexVersion { obsolete.remove(id) }
-                else { pending.append((i, id)) }
+                let version = asset.indexVersion
+                if versions[id] == version || baselineOnly[id] == version { obsolete.remove(id) }
+                if versions[id] != version { pending.append((i, id)) }
             }
         }
+        try Task.checkCancellation()
         try store.remove(obsolete)
         progress.examined = assets.count - pending.count
         progress.pending = try store.pendingAlbums()
@@ -221,8 +241,11 @@ actor LibraryEngine {
                 }
             }
             try store.save(batch)
+            batch.removeAll()
             progress.pending = try store.pendingAlbums()
             await report(progress)
+            try Task.checkCancellation()
+            try store.finishArchiveRun(runID)
         } catch {
             try store.save(batch)
             if error is CancellationError {
