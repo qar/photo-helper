@@ -32,7 +32,7 @@ struct AlbumReview: View {
     @State private var loadRevision = 0
     @State private var message: String?
     @State private var lastSkipped: Set<String> = []
-    private var total: Int { organizer.counts[album.id] ?? 0 }
+    private var total: Int { organizer.pendingAlbums[album.id]?.count ?? 0 }
     private var destination: AlbumInfo? {
         organizer.filingAlbums.first { $0.id == (targetID ?? album.id) }
     }

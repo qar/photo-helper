@@ -12,7 +12,7 @@ final class Organizer {
     private(set) var recent: [String] = []
     private(set) var targets = Set(UserDefaults.standard.stringArray(forKey: "referenceAlbums") ?? [])
     private(set) var progress: ScanProgress?
-    private(set) var counts: [String: Int] = [:]
+    private(set) var pendingAlbums: [String: PendingAlbumSummary] = [:]
     private(set) var isScanning = false
     private(set) var scanPaused = false
     private(set) var loading = false
@@ -41,7 +41,7 @@ final class Organizer {
             pause()
             approval.cancel()
             duplicates.clear()
-            albums = []; counts = [:]; recent = []; libraryCount = 0; progress = nil; statusText = nil; loading = false
+            albums = []; pendingAlbums = [:]; recent = []; libraryCount = 0; progress = nil; statusText = nil; loading = false
             return
         }
         loading = true
@@ -58,8 +58,8 @@ final class Organizer {
             if !isScanning {
                 let available = Set(fresh.map(\.id))
                 targets.formIntersection(available)
-                let snapshot = try await engine.counts(for: targets)
-                if generation == current { counts = snapshot }
+                let snapshot = try await engine.pendingAlbums(for: targets)
+                if generation == current { pendingAlbums = snapshot }
             }
         } catch { if generation == current { problem = error.localizedDescription } }
     }
@@ -69,7 +69,7 @@ final class Organizer {
         approval.cancel()
         targets = ids
         UserDefaults.standard.set(ids.sorted(), forKey: "referenceAlbums")
-        counts = [:]; progress = nil; statusText = nil; scanPaused = false
+        pendingAlbums = [:]; progress = nil; statusText = nil; scanPaused = false
         await refresh()
     }
 
@@ -95,7 +95,7 @@ final class Organizer {
                 scanPaused = authorization == .authorized && progress != nil
             } catch { scanPaused = false; problem = error.localizedDescription; statusText = nil }
             if authorization == .authorized {
-                do { counts = try await engine.counts(for: targets) }
+                do { pendingAlbums = try await engine.pendingAlbums(for: targets) }
                 catch { problem = error.localizedDescription }
             }
         }
@@ -104,7 +104,7 @@ final class Organizer {
     private func receive(_ update: ScanProgress) {
         guard authorization == .authorized else { return }
         progress = update
-        if case .matching = update.phase { counts = update.pending }
+        if case .matching = update.phase { pendingAlbums = update.pending }
     }
 
     func pause() {

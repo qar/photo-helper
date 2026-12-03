@@ -15,6 +15,7 @@
 		31D3F827C25733CA5EF5E63C /* StoreKitClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 664565967E29C70C22F76B41 /* StoreKitClientTests.swift */; };
 		44CFD2EA0D7695D60B3CB64F /* DuplicateDeletion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93B1FA788C0CFEAF6F2BF0DD /* DuplicateDeletion.swift */; };
 		461C5832EC991ED430304EB9 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = C47AE935F39870A7C7D02768 /* libsqlite3.tbd */; };
+		482102A1363A8F1BCEDC89AE /* AlbumConsensus.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F0CF67783F00B63FD39881 /* AlbumConsensus.swift */; };
 		4D27A264B1CEAA8F1CD69421 /* DuplicateReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71E996266542621AFDE531A4 /* DuplicateReview.swift */; };
 		5605FF0CACA6A91951DE1729 /* LibraryEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BA01DF515AE4EFA2EE0A21C /* LibraryEngine.swift */; };
 		5ED5B7A58461E508C301F9D8 /* AccessPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2547313565074C3EBC7559D6 /* AccessPolicy.swift */; };
@@ -70,6 +71,7 @@
 		90BEA444D41916641924CFD7 /* PhotoHelper.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PhotoHelper.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		93B1FA788C0CFEAF6F2BF0DD /* DuplicateDeletion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateDeletion.swift; sourceTree = "<group>"; };
 		99B568D0F38CD8D087EC60A6 /* ReviewApproval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewApproval.swift; sourceTree = "<group>"; };
+		B2F0CF67783F00B63FD39881 /* AlbumConsensus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumConsensus.swift; sourceTree = "<group>"; };
 		B4259F67B93CEB03BFEF08E1 /* DuplicateScanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateScanView.swift; sourceTree = "<group>"; };
 		C47AE935F39870A7C7D02768 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		C8B9D53C2E9070D8372FDDCE /* PhotoHelperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoHelperTests.swift; sourceTree = "<group>"; };
@@ -115,6 +117,7 @@
 			isa = PBXGroup;
 			children = (
 				644A9E90CE013BD344CE8302 /* AccessView.swift */,
+				B2F0CF67783F00B63FD39881 /* AlbumConsensus.swift */,
 				8D15D0C238B66798E1C026E2 /* AlbumReview.swift */,
 				4A6A0DD94F0AE5765BF3A4DA /* ArchivePhotoReel.swift */,
 				D9BB0EDBFCE00510CC855459 /* ArchiveScanView.swift */,
@@ -276,6 +279,7 @@
 				5ED5B7A58461E508C301F9D8 /* AccessPolicy.swift in Sources */,
 				F66F8E185F38C563F87B151F /* AccessStore.swift in Sources */,
 				6BFFF5ECB8246A1668301BC3 /* AccessView.swift in Sources */,
+				482102A1363A8F1BCEDC89AE /* AlbumConsensus.swift in Sources */,
 				0FF3FB8B5CA248F025249495 /* AlbumReview.swift in Sources */,
 				D2EE085F062E81E039636948 /* ArchivePhotoReel.swift in Sources */,
 				26280FC370145DA8770B185E /* ArchiveScanView.swift in Sources */,

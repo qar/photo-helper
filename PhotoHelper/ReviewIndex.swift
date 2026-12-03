@@ -14,6 +14,11 @@ struct ScanRecord {
     let reviewed: Bool
 }
 
+struct PendingAlbumSummary {
+    let count: Int
+    let previewID: String
+}
+
 /// Opened and used only on the library engine's actor.
 final class ReviewIndex {
     private let db: OpaquePointer
@@ -51,7 +56,7 @@ final class ReviewIndex {
 
     deinit { sqlite3_close(db) }
 
-    func useScope(_ scope: String) throws {
+    func useScope(_ scope: String, upgradingFrom previousPolicyScopes: [String] = []) throws {
         let current = try statement("SELECT value FROM scope") { stmt -> String? in
             switch sqlite3_step(stmt) {
             case SQLITE_ROW: return string(stmt, 0)
@@ -61,7 +66,8 @@ final class ReviewIndex {
         }
         guard current != scope else { return }
         try transaction {
-            try execute("DELETE FROM entries")
+            let policyUpgrade = current.map(previousPolicyScopes.contains) ?? false
+            try execute(policyUpgrade ? "DELETE FROM entries WHERE reviewed != 2" : "DELETE FROM entries")
             try execute("DELETE FROM scope")
             try execute("DELETE FROM reference_model")
             try statement("INSERT INTO scope VALUES (?)") { stmt in
@@ -78,7 +84,7 @@ final class ReviewIndex {
         }
         guard !matches else { return }
         try transaction {
-            try execute("DELETE FROM entries")
+            try execute("DELETE FROM entries WHERE reviewed != 2")
             try execute("DELETE FROM reference_model")
             try statement("INSERT INTO reference_model VALUES (?)") { stmt in
                 bind(fingerprint, to: stmt, at: 1)
@@ -135,9 +141,21 @@ final class ReviewIndex {
     }
 
     func counts() throws -> [String: Int] {
-        try statement("SELECT album, COUNT(*) FROM entries WHERE reviewed = 0 GROUP BY album") { stmt in
-            var result: [String: Int] = [:]
-            try rows(stmt) { result[string(stmt, 0)] = Int(sqlite3_column_int64(stmt, 1)) }
+        try pendingAlbums().mapValues(\.count)
+    }
+
+    func pendingAlbums() throws -> [String: PendingAlbumSummary] {
+        try statement("""
+            SELECT groups.album, groups.total, (
+                SELECT id FROM entries WHERE reviewed = 0 AND album = groups.album
+                ORDER BY distance, date DESC, id LIMIT 1
+            )
+            FROM (SELECT album, COUNT(*) AS total FROM entries WHERE reviewed = 0 GROUP BY album) AS groups
+            """) { stmt in
+            var result: [String: PendingAlbumSummary] = [:]
+            try rows(stmt) {
+                result[string(stmt, 0)] = PendingAlbumSummary(count: Int(sqlite3_column_int64(stmt, 1)), previewID: string(stmt, 2))
+            }
             return result
         }
     }

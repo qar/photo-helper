@@ -9,7 +9,7 @@ struct LibraryView: View {
     @Environment(\.openURL) private var openURL
 
     private var pendingAlbums: [AlbumInfo] {
-        organizer.chosenAlbums.filter { (organizer.counts[$0.id] ?? 0) > 0 }
+        organizer.chosenAlbums.filter { organizer.pendingAlbums[$0.id] != nil }
     }
 
     var body: some View {
@@ -171,7 +171,7 @@ struct LibraryView: View {
                 Text("归档建议").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !pendingAlbums.isEmpty {
-                    Text("\(organizer.counts.values.reduce(0, +)) 项待核对")
+                    Text("\(organizer.pendingAlbums.values.reduce(0) { $0 + $1.count }) 项待核对")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
@@ -186,11 +186,11 @@ struct LibraryView: View {
                                 .toolbar(.hidden, for: .tabBar)
                         } label: {
                             HStack(spacing: 12) {
-                                PhotoTile(id: album.coverID, cloud: organizer.allowCloud)
+                                PhotoTile(id: organizer.pendingAlbums[album.id]?.previewID, cloud: organizer.allowCloud)
                                     .frame(width: 54, height: 54).clipShape(RoundedRectangle(cornerRadius: 6))
                                 Text(album.title).font(.headline).multilineTextAlignment(.leading)
                                 Spacer(minLength: 6)
-                                Text("\(organizer.counts[album.id] ?? 0) 项").font(.subheadline).foregroundStyle(.secondary)
+                                Text("\(organizer.pendingAlbums[album.id]?.count ?? 0) 项").font(.subheadline).foregroundStyle(.secondary)
                                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
                             }.padding(.vertical, 7).contentShape(Rectangle())
                         }.buttonStyle(.plain)

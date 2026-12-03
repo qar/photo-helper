@@ -18,12 +18,45 @@ struct ScanProgress {
     var examined = 0
     var deferred = 0
     var weakMatches = 0
-    var pending: [String: Int] = [:]
+    var pending: [String: PendingAlbumSummary] = [:]
+}
+
+private struct ArchiveDescriptor {
+    let print: VNFeaturePrintObservation
+    let layout: VisualFingerprint?
+
+    func distance(to other: Self) -> Float? {
+        var gap: Float = 0
+        guard (try? print.computeDistance(&gap, to: other.print)) != nil else { return nil }
+        return AlbumConsensus.verifiedDistance(gap, layout: layout, other: other.layout)
+    }
 }
 
 private struct AlbumReference {
-    let albumID: String
-    let feature: VNFeaturePrintObservation
+    let feature: ArchiveDescriptor
+    let subject: PhotoSubject?
+}
+
+private struct ReferenceAlbum {
+    let id: String
+    let planned: Int
+    let features: [ArchiveDescriptor]
+    let uncommonPets: Set<PhotoSubject>
+
+    init(id: String, planned: Int, samples: [AlbumReference]) {
+        self.id = id
+        self.planned = planned
+        let kept = AlbumConsensus.representatives(count: samples.count, planned: planned) { i, j in
+            samples[i].feature.distance(to: samples[j].feature)
+        }
+        features = kept.map { samples[$0].feature }
+        uncommonPets = AlbumConsensus.uncommonPets(in: samples.compactMap(\.subject), planned: planned)
+    }
+
+    func score(_ query: ArchiveDescriptor) -> Float? {
+        let distances = features.compactMap { query.distance(to: $0) }
+        return AlbumConsensus.score(distances: distances, planned: planned)
+    }
 }
 
 actor LibraryEngine {
@@ -44,9 +77,9 @@ actor LibraryEngine {
                 (0..<min(assets.count, 5)).map { assets.object(at: $0).localIdentifier })
     }
 
-    func counts(for targets: Set<String>) throws -> [String: Int] {
+    func pendingAlbums(for targets: Set<String>) throws -> [String: PendingAlbumSummary] {
         try checkAccess()
-        return try store(for: targets).counts()
+        return try store(for: targets).pendingAlbums()
     }
 
     func suggestions(for albumID: String, targets: Set<String>, limit: Int? = nil) throws -> [Suggestion] {
@@ -74,7 +107,7 @@ actor LibraryEngine {
         try checkAccess()
         let store = try store(for: targets)
         var filed: Set<String> = []
-        var examples: [AlbumReference] = []
+        var referenceAlbums: [ReferenceAlbum] = []
         var referenceKeys: [String] = []
         var progress = ScanProgress()
         let clock = ContinuousClock()
@@ -89,6 +122,7 @@ actor LibraryEngine {
             if !shared { assets.enumerateObjects { asset, _, _ in filed.insert(asset.localIdentifier) } }
             if useAsReference {
                 let indices = Self.sampleIndices(count: assets.count)
+                var samples: [AlbumReference] = []
                 for (offset, n) in indices.enumerated() {
                     try Task.checkCancellation()
                     let source = assets.object(at: n)
@@ -100,17 +134,22 @@ actor LibraryEngine {
                         await report(progress)
                         nextUpdate = clock.now.advanced(by: displayInterval)
                     }
-                    if let feature = await feature(of: source, cloud: allowCloud) {
-                        examples.append(AlbumReference(albumID: album.localIdentifier, feature: feature))
-                        referenceKeys.append("\(album.localIdentifier)|\(source.localIdentifier)|\(source.indexVersion.bitPattern)")
+                    if let (feature, image) = await feature(of: source, cloud: allowCloud) {
+                        let subject = indices.count >= 4 ? prominentSubject(in: image) : nil
+                        samples.append(AlbumReference(feature: feature, subject: subject))
+                        referenceKeys.append("\(album.localIdentifier)|\(source.localIdentifier)|\(source.indexVersion.bitPattern)|\(subject?.rawValue ?? "unknown")")
                     }
+                }
+                if !samples.isEmpty {
+                    referenceKeys.append("\(album.localIdentifier)|sample-count|\(indices.count)")
+                    referenceAlbums.append(ReferenceAlbum(id: album.localIdentifier, planned: indices.count, samples: samples))
                 }
             }
         }
         try Task.checkCancellation()
         let digest = SHA256.hash(data: Data(referenceKeys.sorted().joined(separator: "\n").utf8))
         try store.useReferences(Data(digest).base64EncodedString())
-        guard !examples.isEmpty else { throw LibraryProblem.noReferences }
+        guard !referenceAlbums.isEmpty else { throw LibraryProblem.noReferences }
 
         let assets = PHAsset.fetchAssets(with: mediaOptions())
         progress.total = assets.count
@@ -141,7 +180,7 @@ actor LibraryEngine {
         }
         try store.remove(obsolete)
         progress.examined = assets.count - pending.count
-        progress.pending = try store.counts()
+        progress.pending = try store.pendingAlbums()
         progress.weakMatches = try store.weakMatchCount()
         let first = pending.first
         progress.phase = .matching(total: pending.count)
@@ -158,9 +197,10 @@ actor LibraryEngine {
                 try Task.checkCancellation()
                 progress.examined += 1
                 var sample = ArchiveReelPhoto(id: asset.localIdentifier)
-                if let vector, let match = nearest(vector, in: examples) {
-                    if match.recommend { sample.suggestedAlbumID = match.reference.albumID }
-                    let item = Suggestion(id: asset.localIdentifier, version: asset.indexVersion, albumID: match.reference.albumID,
+                if let (feature, image) = vector {
+                    let match = nearest(feature, image: image, in: referenceAlbums)
+                    if match.recommend { sample.suggestedAlbumID = match.id }
+                    let item = Suggestion(id: asset.localIdentifier, version: asset.indexVersion, albumID: match.id,
                                           distance: Double(match.distance),
                                           date: (asset.creationDate ?? .distantPast).timeIntervalSince1970)
                     batch.append(ScanRecord(item: item, reviewed: !match.recommend))
@@ -170,7 +210,7 @@ actor LibraryEngine {
                 if batch.count >= 24 || progress.examined.isMultiple(of: 200) {
                     try store.save(batch)
                     batch.removeAll(keepingCapacity: true)
-                    progress.pending = try store.counts()
+                    progress.pending = try store.pendingAlbums()
                     await Task.yield()
                 }
                 if i == first || clock.now >= nextUpdate {
@@ -181,13 +221,13 @@ actor LibraryEngine {
                 }
             }
             try store.save(batch)
-            progress.pending = try store.counts()
+            progress.pending = try store.pendingAlbums()
             progress.reel.advance(upcomingIDs: [])
             await report(progress)
         } catch {
             try store.save(batch)
             if error is CancellationError {
-                progress.pending = try store.counts()
+                progress.pending = try store.pendingAlbums()
                 progress.reel.advance(upcomingIDs: [])
                 await report(progress)
             }
@@ -195,35 +235,61 @@ actor LibraryEngine {
         }
     }
 
-    static func sampleIndices(count: Int, maximum: Int = 6) -> [Int] {
+    static func sampleIndices(count: Int, maximum: Int = 24) -> [Int] {
         let n = min(count, maximum)
         guard n > 1 else { return n == 1 ? [0] : [] }
         return (0..<n).map { $0 * (count - 1) / (n - 1) }
     }
 
-    private func nearest(_ query: VNFeaturePrintObservation,
-                         in examples: [AlbumReference]) -> (reference: AlbumReference, distance: Float, recommend: Bool)? {
-        var closest: [String: (reference: AlbumReference, distance: Float)] = [:]
-        for reference in examples {
-            var distance: Float = 0
-            guard (try? query.computeDistance(&distance, to: reference.feature)) != nil else { continue }
-            if let previous = closest[reference.albumID], previous.distance <= distance { continue }
-            closest[reference.albumID] = (reference, distance)
+    private func nearest(_ query: ArchiveDescriptor, image: CGImage,
+                         in albums: [ReferenceAlbum]) -> (id: String, distance: Float, recommend: Bool) {
+        var ranked = albums.compactMap { album in album.score(query).map { (album: album, distance: $0) } }
+        if ranked.contains(where: { $0.distance <= AlbumConsensus.maximumDistance && !$0.album.uncommonPets.isEmpty }),
+           let subject = prominentSubject(in: image), subject != .other {
+            ranked.removeAll { $0.album.uncommonPets.contains(subject) }
         }
-        let ranked = closest.values.sorted {
-            $0.distance == $1.distance ? $0.reference.albumID < $1.reference.albumID : $0.distance < $1.distance
+        ranked.sort {
+            $0.distance == $1.distance ? $0.album.id < $1.album.id : $0.distance < $1.distance
         }
-        guard let best = ranked.first else { return nil }
-        return (best.reference, best.distance, Self.recommends(best: best.distance, runnerUp: ranked.dropFirst().first?.distance))
+        guard let best = ranked.first else { return ("", .greatestFiniteMagnitude, false) }
+        return (best.album.id, best.distance, Self.recommends(best: best.distance, runnerUp: ranked.dropFirst().first?.distance))
     }
 
     static func recommends(best: Float, runnerUp: Float?) -> Bool {
-        best <= 0.75 && (runnerUp.map { $0 - best >= 0.05 } ?? true)
+        best <= AlbumConsensus.maximumDistance && (runnerUp.map { $0 - best >= 0.05 } ?? true)
     }
 
-    private func feature(of asset: PHAsset, cloud: Bool) async -> VNFeaturePrintObservation? {
-        guard let image = await ThumbnailRequest().load(asset, cloud: cloud), !Task.isCancelled else { return nil }
-        return autoreleasepool { extractFeature(image) }
+    private func feature(of asset: PHAsset, cloud: Bool) async -> (ArchiveDescriptor, CGImage)? {
+        guard let image = await ThumbnailRequest().load(asset, cloud: cloud, oriented: true), !Task.isCancelled,
+              let feature = autoreleasepool(invoking: { extractFeature(image) }) else { return nil }
+        return (ArchiveDescriptor(print: feature, layout: VisualFingerprint(image: image)), image)
+    }
+
+    private func prominentSubject(in image: CGImage) -> PhotoSubject? {
+        autoreleasepool {
+            let request = VNRecognizeAnimalsRequest()
+            request.revision = VNRecognizeAnimalsRequestRevision2
+            #if targetEnvironment(simulator)
+            for case let .cpu(cpu) in MLComputeDevice.allComputeDevices {
+                request.setComputeDevice(.cpu(cpu), for: .main)
+                break
+            }
+            #endif
+            guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { return nil }
+            let animals = (request.results ?? []).filter { observation in
+                let area = observation.boundingBox.width * observation.boundingBox.height
+                let confidence = observation.labels.first?.confidence ?? 0
+                return (area >= 0.20 && confidence >= 0.80) || (area >= 0.35 && confidence >= 0.55)
+            }
+            let largest = animals.max { a, b in
+                a.boundingBox.width * a.boundingBox.height < b.boundingBox.width * b.boundingBox.height
+            }
+            switch largest?.labels.first?.identifier {
+            case VNAnimalIdentifier.cat.rawValue: return .cat
+            case VNAnimalIdentifier.dog.rawValue: return .dog
+            default: return .other
+            }
+        }
     }
 
     private func extractFeature(_ image: CGImage) -> VNFeaturePrintObservation? {
@@ -264,7 +330,8 @@ actor LibraryEngine {
 
     private func store(for targets: Set<String>) throws -> ReviewIndex {
         let index = try localIndex()
-        try index.useScope("vision2:" + targets.sorted().joined(separator: "\n"))
+        let albums = targets.sorted().joined(separator: "\n")
+        try index.useScope("album-consensus-v2:" + albums, upgradingFrom: ["vision2:" + albums, "album-consensus-v1:" + albums])
         return index
     }
 
