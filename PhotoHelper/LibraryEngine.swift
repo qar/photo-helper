@@ -74,6 +74,13 @@ actor LibraryEngine {
                                     count: members.count, coverID: members.firstObject?.localIdentifier,
                                     isShared: shared, canAddContent: canAddContent))
         }
+        #if DEBUG && PHOTOHELPER_DEVICE_TESTING
+        if ProcessInfo.processInfo.arguments.contains("--report-shared-album-access") {
+            let shared = albums.filter(\.isShared)
+            let report = "PHOTOHELPER_SHARED_ACCESS total=\(shared.count) writable=\(shared.filter(\.canAddContent).count)\n"
+            FileHandle.standardOutput.write(Data(report.utf8))
+        }
+        #endif
         let assets = PHAsset.fetchAssets(with: mediaOptions())
         return (albums.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }, assets.count,
                 (0..<min(assets.count, 5)).map { assets.object(at: $0).localIdentifier })

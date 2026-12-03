@@ -121,7 +121,9 @@ struct AlbumReview: View {
                 }
                 Section("共享相册") {
                     ForEach(organizer.sharedAlbums) { candidate in
-                        Button(candidate.title) { targetID = candidate.id }
+                        Button(candidate.canAddContent ? candidate.title : "\(candidate.title) · 仅可作参考") {
+                            targetID = candidate.id
+                        }
                             .disabled(!candidate.canAddContent)
                     }
                 }
@@ -129,10 +131,11 @@ struct AlbumReview: View {
                 Label(destination.map { "目标相册 · " + $0.title } ?? "选择目标相册", systemImage: "rectangle.stack")
                     .font(.subheadline)
             }.disabled(organizer.approval.isWriting || organizer.albums.isEmpty)
-            if organizer.filingAlbums.isEmpty {
+            if targetID == nil, album.isShared, destination == nil {
+                Text("iOS 允许相册助手读取「\(album.title)」，但未开放直接添加照片的权限。")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if organizer.filingAlbums.isEmpty {
                 Text("没有可添加照片的相册").font(.caption).foregroundStyle(.secondary)
-            } else if targetID == nil, album.isShared, destination == nil {
-                Text("「\(album.title)」目前无法添加照片").font(.caption).foregroundStyle(.secondary)
             }
             Button {
                 guard access.requireAccess(), let destination else { return }
