@@ -6,6 +6,7 @@ struct AlbumInfo: Identifiable, Hashable {
     let title: String
     let count: Int
     let coverID: String?
+    var isShared = false
 }
 
 struct FilingPlan: Identifiable {
@@ -38,7 +39,8 @@ final class ReviewApproval {
     private(set) var isWriting = false
 
     func present(album: AlbumInfo, items: [Suggestion]) {
-        guard !isWriting, !items.isEmpty else { return }
+        guard !isWriting else { return }
+        guard !album.isShared, !items.isEmpty else { preview = nil; return }
         preview = FilingPlan(album: album, items: items)
     }
 
@@ -71,7 +73,8 @@ actor SystemAlbumWriter: AlbumAdding {
         guard assets.count == ids.count else { throw LibraryProblem.changed }
         for index in 0..<assets.count {
             let asset = assets.object(at: index)
-            guard expected[asset.localIdentifier] == asset.indexVersion else { throw LibraryProblem.changed }
+            guard !asset.sourceType.contains(.typeCloudShared),
+                  expected[asset.localIdentifier] == asset.indexVersion else { throw LibraryProblem.changed }
         }
         try verifyUnfiled(assets, selected: selected)
         // Fail closed if PhotoKit can no longer form a request for this collection.
@@ -111,4 +114,10 @@ actor SystemAlbumWriter: AlbumAdding {
 
 extension PHAsset {
     var indexVersion: Double { (modificationDate ?? creationDate ?? .distantPast).timeIntervalSinceReferenceDate }
+
+    static func readableAsset(withID id: String) -> PHAsset? {
+        let options = PHFetchOptions()
+        options.includeAssetSourceTypes = [.typeUserLibrary, .typeCloudShared, .typeiTunesSynced]
+        return fetchAssets(withLocalIdentifiers: [id], options: options).firstObject
+    }
 }

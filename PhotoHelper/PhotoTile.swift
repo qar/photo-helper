@@ -34,7 +34,7 @@ struct PhotoTile: View {
     private func load() {
         cancel()
         image = nil
-        guard let id, let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return }
+        guard let id, let asset = PHAsset.readableAsset(withID: id) else { return }
         boundID = id
         let options = PHImageRequestOptions()
         options.deliveryMode = .opportunistic

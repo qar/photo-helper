@@ -5,6 +5,36 @@ import XCTest
 
 @MainActor
 final class PhotosIntegrationTests: XCTestCase {
+    func testReadExistingICloudSharedAlbum() async throws {
+        try XCTSkipUnless(PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
+                          "Requires existing full Photos access.")
+        let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumCloudShared, options: nil)
+        try XCTSkipUnless(collections.count > 0, "No iCloud Shared Albums are available on this device.")
+        let (catalog, _, _) = try await LibraryEngine().catalog()
+        XCTAssertEqual(catalog.filter(\.isShared).count, collections.count)
+        let allShared = try DuplicateScope.sharedAlbums.fetchPhotos()
+        let combined = try DuplicateScope.all.fetchPhotos()
+        var checkedPhoto = false
+        var localThumbnail = false
+        for index in 0..<collections.count {
+            let collection = collections.object(at: index)
+            let info = try XCTUnwrap(catalog.first { $0.id == collection.localIdentifier && $0.isShared })
+            let scope = DuplicateScope.album(info.id)
+            let photos = try scope.fetchPhotos()
+            XCTAssertLessThanOrEqual(photos.count, info.count)
+            guard let first = photos.firstObject else { continue }
+            XCTAssertNotEqual(allShared.index(of: first), NSNotFound)
+            XCTAssertNotEqual(combined.index(of: first), NSNotFound)
+            let item = try XCTUnwrap(PHAsset.readableAsset(withID: first.localIdentifier))
+            XCTAssertTrue(scope.isSharedSource(item))
+            checkedPhoto = true
+            localThumbnail = await ThumbnailRequest().load(item, cloud: false) != nil
+            if localThumbnail { break }
+        }
+        print("PHOTOHELPER_SHARED_CHECK albums=\(collections.count) photos=\(allShared.count) checkedPhoto=\(checkedPhoto) localThumbnail=\(localThumbnail)")
+        if allShared.count > 0 { XCTAssertTrue(checkedPhoto) }
+    }
+
     func testDuplicateDetectionSeparatesOriginalsAndSimilarPhotosWithoutChangingLibrary() async throws {
         #if !targetEnvironment(simulator)
         throw XCTSkip("Synthetic fixtures require the dedicated simulator.")
@@ -42,6 +72,14 @@ final class PhotosIntegrationTests: XCTestCase {
             }
         }
         let collection = try XCTUnwrap(PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [albumID], options: nil).firstObject)
+        XCTAssertThrowsError(try DuplicateScope.album(albumID).fetchPhotos())
+        let sharedPhotos = try DuplicateScope.sharedAlbums.fetchPhotos()
+        let personalPhotos = try DuplicateScope.personal.fetchPhotos()
+        for id in ids {
+            let asset = try XCTUnwrap(PHAsset.readableAsset(withID: id))
+            XCTAssertEqual(sharedPhotos.index(of: asset), NSNotFound)
+            XCTAssertNotEqual(personalPhotos.index(of: asset), NSNotFound)
+        }
         let before = PHAsset.fetchAssets(with: .image, options: nil).count
         let engine = LibraryEngine()
         XCTAssertEqual(ids.count, 4)

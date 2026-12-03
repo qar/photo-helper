@@ -24,6 +24,8 @@ final class Organizer {
     private var generation = 0
 
     var chosenAlbums: [AlbumInfo] { albums.filter { targets.contains($0.id) } }
+    var filingAlbums: [AlbumInfo] { albums.filter { !$0.isShared } }
+    var sharedAlbums: [AlbumInfo] { albums.filter(\.isShared) }
 
     func requestPermission() async {
         _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
@@ -47,6 +49,9 @@ final class Organizer {
             let (fresh, total, latest) = try await engine.catalog()
             guard generation == current, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
             albums = fresh
+            if case let .album(id) = duplicates.scope, !sharedAlbums.contains(where: { $0.id == id }) {
+                duplicates.setScope(.sharedAlbums)
+            }
             libraryCount = total
             recent = latest
             if !isScanning {

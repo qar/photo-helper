@@ -54,6 +54,28 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertNil(gate.preview)
     }
 
+    @MainActor func testSharedReferenceCannotBecomeAFilingDestination() async throws {
+        let gate = ReviewApproval()
+        let writer = Spy()
+        gate.present(album: album, items: [sample])
+        let prior = try XCTUnwrap(gate.preview)
+        let shared = AlbumInfo(id: "shared", title: "共享", count: 4, coverID: nil, isShared: true)
+        gate.present(album: shared, items: [sample])
+        XCTAssertNil(gate.preview)
+        let wrote = try await gate.confirm(id: prior.id, accessAllowed: true, writer: writer)
+        XCTAssertFalse(wrote)
+        XCTAssertTrue(writer.received.isEmpty)
+    }
+
+    func testDuplicateGroupPrefersPersonalPhotoToSharedCopy() {
+        let personal = DuplicatePhoto(id: "personal", date: nil, width: 200, height: 200, favorite: false, live: false)
+        let shared = DuplicatePhoto(id: "shared", date: nil, width: 200, height: 200,
+                                    favorite: false, live: false, isShared: true)
+        let visual = VisualFingerprint(hash: 0, colors: Data(repeating: 90, count: 192))
+        let samples = [shared, personal].map { DuplicateSample(photo: $0, visual: visual, version: 1) }
+        XCTAssertEqual(DuplicateMatcher.groups(samples).first?.map(\.photo.id), ["personal", "shared"])
+    }
+
     func testTrialEndsAtExactlySevenDaysAndRefundFallsBack() {
         let start = Date(timeIntervalSince1970: 1_000_000)
         let trial = AccessTransaction(productID: AccessPolicy.trialProductID, originalPurchaseDate: start)

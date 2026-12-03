@@ -2,6 +2,7 @@ import SwiftUI
 
 @MainActor @Observable
 final class DuplicateReviewModel {
+    private(set) var scope = DuplicateScope.all
     private(set) var progress = DuplicateProgress()
     private(set) var result: DuplicateResult?
     private(set) var running = false
@@ -10,6 +11,12 @@ final class DuplicateReviewModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     private var generation = 0
 
+    func setScope(_ next: DuplicateScope) {
+        guard next != scope else { return }
+        clear()
+        scope = next
+    }
+
     func start(engine: LibraryEngine, cloud: Bool) {
         guard task == nil else { return }
         running = true
@@ -17,9 +24,10 @@ final class DuplicateReviewModel {
         problem = nil
         progress = DuplicateProgress()
         let current = generation
+        let selectedScope = scope
         task = Task {
             do {
-                let found = try await engine.detectDuplicates(cloud: cloud) { [weak self] update in
+                let found = try await engine.detectDuplicates(scope: selectedScope, cloud: cloud) { [weak self] update in
                     await self?.receive(update, generation: current)
                 }
                 guard generation == current else { return }
@@ -64,6 +72,18 @@ struct DuplicateReview: View {
     var body: some View {
         List {
             Section {
+                Picker("检测范围", selection: Binding(get: { review.scope }, set: { review.setScope($0) })) {
+                    Text("个人图库和共享相册").tag(DuplicateScope.all)
+                    Text("仅个人图库").tag(DuplicateScope.personal)
+                    Text("所有共享相册").tag(DuplicateScope.sharedAlbums)
+                    if !organizer.sharedAlbums.isEmpty {
+                        Section("单个共享相册") {
+                            ForEach(organizer.sharedAlbums) { album in
+                                Text(album.title).tag(DuplicateScope.album(album.id))
+                            }
+                        }
+                    }
+                }.disabled(review.running)
                 Button {
                     if review.running { review.pause() }
                     else if access.requireAccess() { review.start(engine: organizer.engine, cloud: organizer.allowCloud) }
@@ -77,7 +97,7 @@ struct DuplicateReview: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if let groups = p.groupsToCheck {
                             ProgressView(value: Double(p.groupsChecked), total: Double(max(1, groups)))
-                            Text("核对本机原件 · \(p.groupsChecked) / \(groups) 组")
+                            Text("核对本机文件 · \(p.groupsChecked) / \(groups) 组")
                         } else if p.total > 0 {
                             ProgressView(value: Double(p.examined), total: Double(p.total))
                             Text("已检测 \(p.examined) / \(p.total) 张")
@@ -96,7 +116,7 @@ struct DuplicateReview: View {
                     ContentUnavailableView(result.paused ? "已检查的照片中暂无候选" : "未发现重复或近似照片",
                                            systemImage: "photo.on.rectangle.angled")
                 } else {
-                    section("原件相同", groups: result.groups.filter(\.exact))
+                    section("文件内容相同", groups: result.groups.filter(\.exact))
                     section("画面近似", groups: result.groups.filter { !$0.exact })
                 }
             }
@@ -154,7 +174,7 @@ private struct DuplicateGroupView: View {
                 }
             }.padding()
         }
-        .navigationTitle(group.exact ? "原件相同" : "画面近似").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(group.exact ? "文件内容相同" : "画面近似").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $inspecting) { photo in
             NavigationStack {
                 VStack(spacing: 12) {
@@ -169,10 +189,12 @@ private struct DuplicateGroupView: View {
 
     private func label(for photo: DuplicatePhoto) -> String {
         if photo.id == group.keeper.id || photo.favorite { return "建议保留" }
+        if photo.isShared && group.exact { return "相同的共享副本" }
         return group.exact ? "可删除的副本" : "建议对比"
     }
 
     @ViewBuilder private func details(_ photo: DuplicatePhoto) -> some View {
+        if photo.isShared { Label("共享相册", systemImage: "person.2") }
         if let date = photo.date { Text(date.formatted(date: .abbreviated, time: .standard)) }
         HStack(spacing: 5) {
             if photo.favorite { Image(systemName: "heart.fill").accessibilityLabel("已收藏") }
