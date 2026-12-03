@@ -240,6 +240,26 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertEqual(indices.last, 43_999)
     }
 
+    func testReelKeepsTheRecommendationOnItsPhotoBetweenUpdates() {
+        var reel = ArchivePhotoReel()
+        reel.advance(upcomingIDs: ["first", "hit", "miss"])
+        XCTAssertEqual(reel.focus?.id, "first")
+        XCTAssertTrue(reel.photos.allSatisfy { $0.suggestedAlbumID == nil })
+        reel.observe(ArchiveReelPhoto(id: "first"))
+        reel.observe(ArchiveReelPhoto(id: "hit", suggestedAlbumID: "lunch"))
+        reel.observe(ArchiveReelPhoto(id: "miss"))
+        reel.advance(upcomingIDs: ["next"])
+        XCTAssertEqual(reel.focus, ArchiveReelPhoto(id: "hit", suggestedAlbumID: "lunch"))
+        reel.observe(ArchiveReelPhoto(id: "next"))
+        reel.advance(upcomingIDs: [])
+        XCTAssertEqual(reel.photos.map(\.suggestedAlbumID), ["lunch", nil])
+        for id in 0..<100 {
+            reel.observe(ArchiveReelPhoto(id: String(id)))
+            reel.advance(upcomingIDs: [String(id), "ahead", "ahead"])
+        }
+        XCTAssertEqual(reel.photos.map(\.id), ["97", "98", "99", "ahead"])
+    }
+
     func testWeakAndAmbiguousMatchesStayOutOfTheQueue() {
         XCTAssertFalse(LibraryEngine.recommends(best: 0.9, runnerUp: nil))
         XCTAssertFalse(LibraryEngine.recommends(best: 0.37, runnerUp: 0.38))

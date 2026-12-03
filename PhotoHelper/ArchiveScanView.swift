@@ -5,53 +5,129 @@ struct ArchiveScanView: View {
     let albums: [AlbumInfo]
     let cloud: Bool
     let paused: Bool
+    let finished: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+
+    private var title: String {
+        if paused { return "分析已暂停" }
+        switch progress.phase {
+        case .references: return "读取参考相册"
+        case .finding: return "筛选未归档项目"
+        case .matching: return "匹配参考相册"
+        }
+    }
+
+    private var counts: (done: Int, total: Int)? {
+        switch progress.phase {
+        case .references: nil
+        case let .finding(checked): (checked, progress.total)
+        case let .matching(total): (progress.examined - (progress.total - total), total)
+        }
+    }
 
     var body: some View {
-        switch progress.phase {
-        case let .references(album, sampleID):
-            panel("读取参考相册", symbol: "rectangle.stack", tint: Color(red: 0.52, green: 0.82, blue: 1),
-                  photo: sampleID, detail: album ?? "\(albums.count) 个参考相册")
-        case let .finding(checked):
-            panel("筛选未归档项目", symbol: "line.3.horizontal.decrease", tint: Color(red: 0.41, green: 0.97, blue: 0.78),
-                  detail: "已检查图库", counts: (checked, progress.total))
-        case let .matching(total, sample):
-            let album = sample?.suggestedAlbumID.flatMap { id in albums.first { $0.id == id } }
-            let detail = album.map { "建议归入「\($0.title)」" } ?? (sample?.referenceID == nil ? "本轮已分析" : "暂无明确匹配")
-            panel("匹配参考照片", symbol: "rectangle.stack", tint: Color(red: 0.80, green: 0.72, blue: 1),
-                  photo: sample?.assetID, reference: sample?.referenceID, detail: detail,
-                  counts: (progress.examined - (progress.total - total), total))
-        }
-    }
-
-    private func panel(_ title: String, symbol: String, tint: Color, photo: String? = nil, reference: String? = nil,
-                       detail: String, counts: (done: Int, total: Int)? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(paused ? "分析已暂停" : title, systemImage: paused ? "pause.circle" : symbol)
-                .font(.headline).foregroundStyle(tint)
-            ScanViewport(tint: tint, connector: "arrow.right", paused: paused) {
-                tile(photo, placeholder: "photo")
-            } trailing: {
-                tile(reference, placeholder: symbol)
-            }
-            let counter = counts.map { Text("\($0.done) / \($0.total) 项").monospacedDigit() }
-            Group {
-                if typeSize.isAccessibilitySize {
-                    VStack(alignment: .leading) { Text(detail); counter }
-                } else {
-                    HStack { Text(detail).lineLimit(1); Spacer(minLength: 6); counter.fixedSize() }
+        let animate = scenePhase == .active && !paused && !finished && !reduceMotion && !lowPower
+        let photos = progress.reel.photos
+        let albumName = progress.reel.focus?.suggestedAlbumID.flatMap { id in albums.first { $0.id == id }?.title }
+        VStack(alignment: .leading, spacing: 6) {
+            if !finished {
+                HStack {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Spacer()
+                    if let counts, counts.total > 0 {
+                        Text("\(counts.done) / \(counts.total) 项")
+                            .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    }
                 }
-            }.font(.subheadline).foregroundStyle(.white)
-            ProgressView(value: Double(counts?.done ?? 0), total: Double(max(1, counts?.total ?? 0)))
-                .tint(tint).opacity((counts?.total ?? 0) > 0 ? 1 : 0).accessibilityHidden(true)
+            }
+            if let focus = progress.reel.focus, let center = photos.firstIndex(where: { $0.id == focus.id }) {
+                GeometryReader { geometry in
+                    let width = min(154, geometry.size.width * 0.39)
+                    let step = width * 0.97
+                    ZStack {
+                        ForEach(photos) { photo in
+                            let offset = (photos.firstIndex { $0.id == photo.id } ?? center) - center
+                            ReelThumbnail(photo: photo, cloud: cloud, focused: offset == 0, animate: animate)
+                                .frame(width: width, height: 116)
+                                .scaleEffect(offset == 0 ? 1 : 0.84)
+                                .rotationEffect(.degrees(Double(max(-1, min(1, offset))) * 3))
+                                .offset(x: CGFloat(offset) * step, y: offset == 0 ? 0 : 5)
+                                .zIndex(Double(4 - abs(offset)))
+                                .transition(animate ? .asymmetric(insertion: .offset(x: step * 0.7).combined(with: .opacity),
+                                                                  removal: .opacity) : .identity)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .animation(animate ? .smooth(duration: 0.42) : nil, value: photos)
+                    .animation(animate ? .smooth(duration: 0.42) : nil, value: center)
+                }
+                .frame(height: 146).clipped().accessibilityHidden(true)
+                ZStack(alignment: .leading) {
+                    // Reserve one caption line so the pause button stays in place as matches change.
+                    Text(" ").accessibilityHidden(true)
+                    if let albumName {
+                        Label("建议归入「\(albumName)」", systemImage: "tag.fill")
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    } else if case let .references(album) = progress.phase, let album {
+                        Text(album).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    }
+                }.font(.footnote).foregroundStyle(.secondary)
+            }
+            if !finished, let counts, counts.total > 0 {
+                ProgressView(value: Double(counts.done), total: Double(counts.total)).accessibilityHidden(true)
+            }
         }
-        .padding(16)
-        .background(Color(red: 0.065, green: 0.082, blue: 0.082), in: RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .combine)
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
     }
+}
 
-    @ViewBuilder private func tile(_ id: String?, placeholder: String) -> some View {
-        if let id { PhotoTile(id: id, cloud: cloud, fit: true, pixels: 200) }
-        else { Image(systemName: placeholder).font(.title2).foregroundStyle(.white.opacity(0.55)) }
+private struct ReelThumbnail: View {
+    let photo: ArchiveReelPhoto
+    let cloud: Bool
+    let focused: Bool
+    let animate: Bool
+    @State private var onScreen = false
+    private var marked: Bool { photo.suggestedAlbumID != nil }
+    private let gold = Color(red: 1, green: 0.77, blue: 0.27)
+    private let shape = RoundedRectangle(cornerRadius: 8)
+
+    var body: some View {
+        let highlight = focused && marked && animate && onScreen
+        Color.clear
+            .overlay { PhotoTile(id: photo.id, cloud: cloud, pixels: 280) }
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(marked ? gold : .primary.opacity(0.13), lineWidth: marked ? 2.5 : 0.5)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if marked {
+                    Image(systemName: "tag.fill").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.black.opacity(0.84)).padding(6)
+                        .background(gold, in: Circle()).padding(6)
+                        .transition(.scale(scale: 0.35).combined(with: .opacity))
+                }
+            }
+            .shadow(color: .black.opacity(focused ? 0.16 : 0.06), radius: focused ? 4 : 2, y: 2)
+            .animation(animate ? .spring(duration: 0.34, bounce: 0.3) : nil, value: marked)
+            .keyframeAnimator(initialValue: CGFloat.zero, trigger: highlight) { card, pulse in
+                card.overlay {
+                    if highlight && pulse > 0 {
+                        shape.stroke(gold.opacity(0.8 * (1 - pulse)), lineWidth: 2)
+                            .scaleEffect(1 + 0.12 * pulse)
+                    }
+                }
+            } keyframes: { _ in
+                MoveKeyframe(0.001)
+                CubicKeyframe(1, duration: 0.55)
+                MoveKeyframe(0)
+            }
+            .onAppear { onScreen = true }
+            .onDisappear { onScreen = false }
     }
 }

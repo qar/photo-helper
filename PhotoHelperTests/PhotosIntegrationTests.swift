@@ -150,28 +150,32 @@ final class PhotosIntegrationTests: XCTestCase {
         let updates = AsyncStream<ScanProgress>.makeStream()
         try await engine.scan(targets: targets, allowCloud: false) { updates.continuation.yield($0) }
         updates.continuation.finish()
-        var sawReference = false, sawInventory = false, sawComparison = false
+        var sawReference = false, sawInventory = false
+        var tagged: Set<String> = []
         for await update in updates.stream {
             switch update.phase {
-            case let .references(_, id):
-                sawReference = sawReference || id == referenceID
+            case .references:
+                sawReference = sawReference || update.reel.photos.contains { $0.id == referenceID }
             case let .finding(checked):
                 XCTAssertLessThanOrEqual(checked, update.total)
                 sawInventory = true
-            case let .matching(total, preview):
+            case let .matching(total):
                 let analyzed = update.examined - (update.total - total)
                 XCTAssertTrue((0...total).contains(analyzed))
-                if let preview, let sourceID = preview.referenceID {
-                    XCTAssertEqual(sourceID, referenceID)
-                    XCTAssertNotEqual(preview.assetID, referenceID)
-                    if let suggested = preview.suggestedAlbumID { XCTAssertEqual(suggested, albumID) }
-                    sawComparison = true
+                for photo in update.reel.photos {
+                    XCTAssertNotEqual(photo.id, referenceID)
+                    if let destination = photo.suggestedAlbumID {
+                        XCTAssertEqual(destination, albumID)
+                        tagged.insert(photo.id)
+                    }
                 }
             }
         }
-        XCTAssertTrue(sawReference && sawInventory && sawComparison)
+        XCTAssertTrue(sawReference && sawInventory)
         XCTAssertEqual(members(), [referenceID])
         let suggestions = try await engine.suggestions(for: albumID, targets: targets)
+        XCTAssertFalse(tagged.isEmpty)
+        XCTAssertTrue(tagged.isSubset(of: Set(suggestions.map(\.id))))
         var selection = ReviewSelection()
         selection.replace(with: suggestions.filter { candidates.contains($0.id) })
         selection.toggleAll()

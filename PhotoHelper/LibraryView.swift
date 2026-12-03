@@ -120,10 +120,13 @@ struct LibraryView: View {
                         Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(organizer.isScanning || organizer.loading)
-                if let progress = organizer.progress, organizer.isScanning || organizer.scanPaused {
+                if let progress = organizer.progress, organizer.isScanning || organizer.scanPaused ||
+                    (organizer.statusText != nil && !progress.reel.photos.isEmpty) {
                     ArchiveScanView(progress: progress, albums: organizer.chosenAlbums,
-                                    cloud: organizer.allowCloud, paused: organizer.scanPaused)
-                } else if let status = organizer.statusText { scanStatus(status) }
+                                    cloud: organizer.allowCloud, paused: organizer.scanPaused,
+                                    finished: !organizer.isScanning && !organizer.scanPaused)
+                }
+                if let status = organizer.statusText { scanStatus(status) }
                 let action = Button {
                     if organizer.isScanning { organizer.pause() }
                     else if access.requireAccess() { organizer.start() }

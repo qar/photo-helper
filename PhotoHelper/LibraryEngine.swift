@@ -5,20 +5,15 @@ import Photos
 import UIKit
 import Vision
 
-struct ArchiveScanSample {
-    let assetID: String
-    var referenceID: String?
-    var suggestedAlbumID: String?
-}
-
 enum ArchiveScanPhase {
-    case references(album: String?, sampleID: String?)
+    case references(album: String?)
     case finding(checked: Int)
-    case matching(total: Int, sample: ArchiveScanSample?)
+    case matching(total: Int)
 }
 
 struct ScanProgress {
-    var phase = ArchiveScanPhase.references(album: nil, sampleID: nil)
+    var phase = ArchiveScanPhase.references(album: nil)
+    var reel = ArchivePhotoReel()
     var total = 0
     var examined = 0
     var deferred = 0
@@ -28,7 +23,6 @@ struct ScanProgress {
 
 private struct AlbumReference {
     let albumID: String
-    let assetID: String
     let feature: VNFeaturePrintObservation
 }
 
@@ -84,7 +78,7 @@ actor LibraryEngine {
         var referenceKeys: [String] = []
         var progress = ScanProgress()
         let clock = ContinuousClock()
-        let displayInterval = Duration.milliseconds(750)
+        let displayInterval = Duration.milliseconds(600)
         var nextUpdate = clock.now
         for album in albumCollections() {
             try Task.checkCancellation()
@@ -94,17 +88,20 @@ actor LibraryEngine {
             let assets = PHAsset.fetchAssets(in: album, options: mediaOptions(shared: shared))
             if !shared { assets.enumerateObjects { asset, _, _ in filed.insert(asset.localIdentifier) } }
             if useAsReference {
-                for n in Self.sampleIndices(count: assets.count) {
+                let indices = Self.sampleIndices(count: assets.count)
+                for (offset, n) in indices.enumerated() {
                     try Task.checkCancellation()
                     let source = assets.object(at: n)
                     if clock.now >= nextUpdate {
-                        progress.phase = .references(album: album.localizedTitle, sampleID: source.localIdentifier)
+                        progress.phase = .references(album: album.localizedTitle)
+                        progress.reel.observe(ArchiveReelPhoto(id: source.localIdentifier))
+                        let next = indices.dropFirst(offset + 1).prefix(2).map { assets.object(at: $0).localIdentifier }
+                        progress.reel.advance(upcomingIDs: next)
                         await report(progress)
                         nextUpdate = clock.now.advanced(by: displayInterval)
                     }
                     if let feature = await feature(of: source, cloud: allowCloud) {
-                        examples.append(AlbumReference(albumID: album.localIdentifier,
-                                                       assetID: source.localIdentifier, feature: feature))
+                        examples.append(AlbumReference(albumID: album.localIdentifier, feature: feature))
                         referenceKeys.append("\(album.localIdentifier)|\(source.localIdentifier)|\(source.indexVersion.bitPattern)")
                     }
                 }
@@ -118,6 +115,7 @@ actor LibraryEngine {
         let assets = PHAsset.fetchAssets(with: mediaOptions())
         progress.total = assets.count
         progress.phase = .finding(checked: 0)
+        progress.reel = ArchivePhotoReel()
         await report(progress)
         nextUpdate = clock.now.advanced(by: displayInterval)
         let versions = try store.versions()
@@ -128,6 +126,7 @@ actor LibraryEngine {
                 try Task.checkCancellation()
                 if clock.now >= nextUpdate {
                     progress.phase = .finding(checked: i)
+                    progress.reel.advance(upcomingIDs: pending.prefix(3).map { assets.object(at: $0).localIdentifier })
                     await report(progress)
                     nextUpdate = clock.now.advanced(by: displayInterval)
                 }
@@ -145,21 +144,21 @@ actor LibraryEngine {
         progress.pending = try store.counts()
         progress.weakMatches = try store.weakMatchCount()
         let first = pending.first
-        let initialSample = first.map { ArchiveScanSample(assetID: assets.object(at: $0).localIdentifier) }
-        progress.phase = .matching(total: pending.count, sample: initialSample)
+        progress.phase = .matching(total: pending.count)
+        progress.reel.advance(upcomingIDs: pending.prefix(3).map { assets.object(at: $0).localIdentifier })
         await report(progress)
         var batch: [ScanRecord] = []
         do {
-            for i in pending {
+            for position in pending.indices {
+                let i = pending[position]
                 try Task.checkCancellation()
                 if progress.examined.isMultiple(of: 24) { try checkAccess() }
                 let asset = assets.object(at: i)
                 let vector = await feature(of: asset, cloud: allowCloud)
                 try Task.checkCancellation()
                 progress.examined += 1
-                var sample = ArchiveScanSample(assetID: asset.localIdentifier)
+                var sample = ArchiveReelPhoto(id: asset.localIdentifier)
                 if let vector, let match = nearest(vector, in: examples) {
-                    sample.referenceID = match.reference.assetID
                     if match.recommend { sample.suggestedAlbumID = match.reference.albumID }
                     let item = Suggestion(id: asset.localIdentifier, version: asset.indexVersion, albumID: match.reference.albumID,
                                           distance: Double(match.distance),
@@ -167,7 +166,7 @@ actor LibraryEngine {
                     batch.append(ScanRecord(item: item, reviewed: !match.recommend))
                     if !match.recommend { progress.weakMatches += 1 }
                 } else { progress.deferred += 1 }
-                progress.phase = .matching(total: pending.count, sample: sample)
+                progress.reel.observe(sample)
                 if batch.count >= 24 || progress.examined.isMultiple(of: 200) {
                     try store.save(batch)
                     batch.removeAll(keepingCapacity: true)
@@ -175,17 +174,21 @@ actor LibraryEngine {
                     await Task.yield()
                 }
                 if i == first || clock.now >= nextUpdate {
+                    let next = pending[pending.index(after: position)...].prefix(2).map { assets.object(at: $0).localIdentifier }
+                    progress.reel.advance(upcomingIDs: next)
                     await report(progress)
                     nextUpdate = clock.now.advanced(by: displayInterval)
                 }
             }
             try store.save(batch)
             progress.pending = try store.counts()
+            progress.reel.advance(upcomingIDs: [])
             await report(progress)
         } catch {
             try store.save(batch)
             if error is CancellationError {
                 progress.pending = try store.counts()
+                progress.reel.advance(upcomingIDs: [])
                 await report(progress)
             }
             throw error
