@@ -51,7 +51,7 @@ final class PhotoHelperTests: XCTestCase {
     }
     #endif
 
-    let album = AlbumInfo(id: "album", title: "示例", count: 3, coverID: nil)
+    let album = AlbumInfo(id: "album", title: "示例", count: 3, coverID: nil, isShared: false, canAddContent: true)
     let sample = Suggestion(id: "one", version: 1, albumID: "album", distance: 0.3, date: 10)
 
     @MainActor final class Spy: AlbumAdding {
@@ -92,17 +92,30 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertNil(gate.preview)
     }
 
-    @MainActor func testSharedReferenceCannotBecomeAFilingDestination() async throws {
+    @MainActor func testReadOnlySharedReferenceCannotBecomeAFilingDestination() async throws {
         let gate = ReviewApproval()
         let writer = Spy()
         gate.present(album: album, items: [sample])
         let prior = try XCTUnwrap(gate.preview)
-        let shared = AlbumInfo(id: "shared", title: "共享", count: 4, coverID: nil, isShared: true)
+        let shared = AlbumInfo(id: "shared", title: "共享", count: 4, coverID: nil, isShared: true, canAddContent: false)
         gate.present(album: shared, items: [sample])
         XCTAssertNil(gate.preview)
         let wrote = try await gate.confirm(id: prior.id, accessAllowed: true, writer: writer)
         XCTAssertFalse(wrote)
         XCTAssertTrue(writer.received.isEmpty)
+    }
+
+    @MainActor func testWritableSharedAlbumRequiresConfirmationOfThatDestination() async throws {
+        let gate = ReviewApproval()
+        let writer = Spy()
+        let shared = AlbumInfo(id: "shared", title: "共享", count: 4, coverID: nil, isShared: true, canAddContent: true)
+        gate.present(album: shared, items: [sample])
+        let plan = try XCTUnwrap(gate.preview)
+        XCTAssertTrue(writer.received.isEmpty)
+        let wrote = try await gate.confirm(id: plan.id, accessAllowed: true, writer: writer)
+        XCTAssertTrue(wrote)
+        XCTAssertEqual(writer.received.map(\.album), [shared])
+        XCTAssertEqual(writer.received.first?.items, [sample])
     }
 
     func testDuplicateGroupPrefersPersonalPhotoToSharedCopy() async {

@@ -25,7 +25,7 @@ final class Organizer {
     private var generation = 0
 
     var chosenAlbums: [AlbumInfo] { albums.filter { targets.contains($0.id) } }
-    var filingAlbums: [AlbumInfo] { albums.filter { !$0.isShared } }
+    var filingAlbums: [AlbumInfo] { albums.filter(\.canAddContent) }
     var sharedAlbums: [AlbumInfo] { albums.filter(\.isShared) }
 
     func requestPermission() async {

@@ -6,7 +6,8 @@ struct AlbumInfo: Identifiable, Hashable {
     let title: String
     let count: Int
     let coverID: String?
-    var isShared = false
+    let isShared: Bool
+    let canAddContent: Bool
 }
 
 struct FilingPlan: Identifiable {
@@ -16,11 +17,12 @@ struct FilingPlan: Identifiable {
 }
 
 enum LibraryProblem: LocalizedError {
-    case permission, unavailable, changed, noReferences, noSelection
+    case permission, unavailable, readOnly, changed, noReferences, noSelection
     var errorDescription: String? {
         switch self {
         case .permission: return "需要完整照片访问权限，才能整理现有相册。"
         case .unavailable: return "目标相册已不可用，请重新选择。"
+        case .readOnly: return "当前无法向这个相册添加照片。"
         case .changed: return "照片或相册已变更。请刷新后重新核对。"
         case .noReferences: return "选中的相册没有可读取的参考图。请换一个相册，或允许读取 iCloud 缩略图。"
         case .noSelection: return "请先选择要加入相册的照片。"
@@ -40,7 +42,7 @@ final class ReviewApproval {
 
     func present(album: AlbumInfo, items: [Suggestion]) {
         guard !isWriting else { return }
-        guard !album.isShared, !items.isEmpty else { preview = nil; return }
+        guard album.canAddContent, !items.isEmpty else { preview = nil; return }
         preview = FilingPlan(album: album, items: items)
     }
 
@@ -65,9 +67,11 @@ actor SystemAlbumWriter: AlbumAdding {
         let ids = plan.items.map(\.id)
         let selected = Set(ids)
         guard !ids.isEmpty, selected.count == ids.count else { throw LibraryProblem.noSelection }
+        let subtype: PHAssetCollectionSubtype = plan.album.isShared ? .albumCloudShared : .albumRegular
         guard let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [plan.album.id], options: nil).firstObject,
-              album.assetCollectionType == .album, album.assetCollectionSubtype == .albumRegular,
-              album.localizedTitle == plan.album.title, album.canPerform(.addContent) else { throw LibraryProblem.changed }
+              album.assetCollectionType == .album, album.assetCollectionSubtype == subtype,
+              album.localizedTitle == plan.album.title else { throw LibraryProblem.changed }
+        guard plan.album.canAddContent, album.canPerform(.addContent) else { throw LibraryProblem.readOnly }
         let expected = Dictionary(uniqueKeysWithValues: plan.items.map { ($0.id, $0.version) })
         let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
         guard assets.count == ids.count else { throw LibraryProblem.changed }
@@ -80,19 +84,19 @@ actor SystemAlbumWriter: AlbumAdding {
         // Fail closed if PhotoKit can no longer form a request for this collection.
         var requested = false
         try await PHPhotoLibrary.shared().performChanges {
-            guard let request = PHAssetCollectionChangeRequest(for: album) else { return }
+            guard album.canPerform(.addContent), let request = PHAssetCollectionChangeRequest(for: album) else { return }
             request.addAssets(assets)
             requested = true
         }
-        guard requested else { throw LibraryProblem.changed }
+        guard requested else { throw LibraryProblem.readOnly }
     }
 
     private func verifyUnfiled(_ assets: PHFetchResult<PHAsset>, selected: Set<String>) throws {
-        let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
+        let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
         if assets.count <= albums.count {
             for index in 0..<assets.count {
                 let containing = PHAssetCollection.fetchAssetCollectionsContaining(assets.object(at: index), with: .album, options: nil)
-                for offset in 0..<containing.count where containing.object(at: offset).assetCollectionSubtype == .albumRegular {
+                for offset in 0..<containing.count where containing.object(at: offset).isFilingAlbum {
                     throw LibraryProblem.changed
                 }
             }
@@ -103,12 +107,21 @@ actor SystemAlbumWriter: AlbumAdding {
         let options = PHFetchOptions()
         options.includeHiddenAssets = true
         options.includeAllBurstAssets = true
+        options.includeAssetSourceTypes = [.typeUserLibrary, .typeCloudShared]
         for index in 0..<albums.count {
-            let members = PHAsset.fetchAssets(in: albums.object(at: index), options: options)
+            let album = albums.object(at: index)
+            guard album.isFilingAlbum else { continue }
+            let members = PHAsset.fetchAssets(in: album, options: options)
             for offset in 0..<members.count where selected.contains(members.object(at: offset).localIdentifier) {
                 throw LibraryProblem.changed
             }
         }
+    }
+}
+
+private extension PHAssetCollection {
+    var isFilingAlbum: Bool {
+        assetCollectionSubtype == .albumRegular || assetCollectionSubtype == .albumCloudShared
     }
 }
 

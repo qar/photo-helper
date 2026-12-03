@@ -106,7 +106,7 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("未归档项目").font(.title2.bold()).accessibilityAddTraits(.isHeader)
             if organizer.targets.isEmpty {
-                Text("尚未加入任何普通相册的照片和视频。").font(.subheadline).foregroundStyle(.secondary)
+                Text("尚未加入相册的照片和视频。").font(.subheadline).foregroundStyle(.secondary)
                 Button { showTargets = true } label: {
                     Label("选择参考相册", systemImage: "rectangle.stack.badge.plus")
                         .frame(maxWidth: .infinity)

@@ -19,6 +19,7 @@ final class PhotosIntegrationTests: XCTestCase {
         for index in 0..<collections.count {
             let collection = collections.object(at: index)
             let info = try XCTUnwrap(catalog.first { $0.id == collection.localIdentifier && $0.isShared })
+            XCTAssertEqual(info.canAddContent, collection.canPerform(.addContent))
             let scope = DuplicateScope.album(info.id)
             let photos = try scope.fetchPhotos()
             XCTAssertLessThanOrEqual(photos.count, info.count)
