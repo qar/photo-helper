@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct PhotoHelperApp: App {
@@ -9,6 +10,8 @@ struct PhotoHelperApp: App {
     var body: some Scene {
         WindowGroup {
             LibraryView(organizer: organizer, access: access)
+                .modifier(AnalysisIdleTimer(albumAnalysisRunning: organizer.isScanning,
+                                            duplicateDetectionRunning: organizer.duplicates.running))
                 .task {
                     async let commerce: Void = access.start()
                     await organizer.refresh()
@@ -32,6 +35,19 @@ struct PhotoHelperApp: App {
                         organizer.approval.cancel()
                     }
                 }
+        }
+    }
+}
+
+struct AnalysisIdleTimer: ViewModifier {
+    @Environment(\.scenePhase) private var phase
+    let albumAnalysisRunning: Bool
+    let duplicateDetectionRunning: Bool
+
+    func body(content: Content) -> some View {
+        let keepAwake = phase == .active && (albumAnalysisRunning || duplicateDetectionRunning)
+        content.onChange(of: keepAwake, initial: true) { _, keepAwake in
+            UIApplication.shared.isIdleTimerDisabled = keepAwake
         }
     }
 }

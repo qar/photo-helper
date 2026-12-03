@@ -1,8 +1,45 @@
 import Photos
+import SwiftUI
 import XCTest
 @testable import PhotoHelper
 
 final class PhotoHelperTests: XCTestCase {
+    @MainActor func testIdleTimerFollowsForegroundAnalysis() async throws {
+        let app = UIApplication.shared
+        let original = app.isIdleTimerDisabled
+        let scene = try XCTUnwrap(app.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        func screen(_ phase: ScenePhase, album: Bool, duplicates: Bool) -> some View {
+            Color.clear
+                .modifier(AnalysisIdleTimer(albumAnalysisRunning: album, duplicateDetectionRunning: duplicates))
+                .environment(\.scenePhase, phase)
+        }
+        let host = UIHostingController(rootView: screen(.active, album: false, duplicates: false))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            app.isIdleTimerDisabled = original
+        }
+        func check(_ phase: ScenePhase, album: Bool, duplicates: Bool, awake: Bool, line: UInt = #line) async throws {
+            host.rootView = screen(phase, album: album, duplicates: duplicates)
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            for _ in 0..<50 where app.isIdleTimerDisabled != awake {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(app.isIdleTimerDisabled, awake, line: line)
+        }
+        try await check(.active, album: true, duplicates: false, awake: true)
+        try await check(.active, album: true, duplicates: true, awake: true)
+        try await check(.active, album: false, duplicates: true, awake: true)
+        try await check(.inactive, album: false, duplicates: true, awake: false)
+        try await check(.active, album: false, duplicates: true, awake: true)
+        try await check(.background, album: false, duplicates: true, awake: false)
+        try await check(.active, album: false, duplicates: true, awake: true)
+        try await check(.active, album: false, duplicates: false, awake: false)
+    }
+
     #if DEBUG && PHOTOHELPER_DEVICE_TESTING
     @MainActor func testDeviceBuildOpensWithoutAStoreTransaction() async {
         let access = AccessStore(client: StoreKitClient(), defaults: nil)
