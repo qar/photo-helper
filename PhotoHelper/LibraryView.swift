@@ -5,125 +5,188 @@ struct LibraryView: View {
     @Bindable var organizer: Organizer
     @Bindable var access: AccessStore
     @State private var showTargets = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openURL) private var openURL
 
+    private var pendingAlbums: [AlbumInfo] {
+        organizer.chosenAlbums.filter { (organizer.counts[$0.id] ?? 0) > 0 }
+    }
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    if organizer.authorization == .authorized {
-                        scanSection
-                        NavigationLink {
-                            DuplicateReview(organizer: organizer, access: access)
-                        } label: {
-                            HStack {
-                                Label("重复与相似照片", systemImage: "rectangle.on.rectangle.angled")
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.caption.bold())
-                            }.contentShape(Rectangle())
-                        }
-                        if !organizer.targets.isEmpty { suggestionsSection }
-                    } else {
-                        ContentUnavailableView {
-                            Label("连接照片图库", systemImage: "photo.on.rectangle.angled")
-                        } description: {
-                            Text("推荐在设备上生成。归档和删除都需要你选择照片并确认。")
-                        } actions: {
-                            if organizer.authorization == .notDetermined {
-                                Button("选择照片访问权限") { Task { await organizer.requestPermission() } }
-                                    .buttonStyle(.borderedProminent)
-                            } else {
-                                Button("打开照片访问设置") {
-                                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                                }.buttonStyle(.bordered)
-                            }
-                        }
-                        .padding(.top, 60)
+        Group {
+            if organizer.authorization == .authorized {
+                TabView {
+                    NavigationStack {
+                        archivePage
+                            .navigationTitle("相册归档")
+                            .toolbar { ToolbarItem(placement: .topBarTrailing) { settings } }
                     }
-                }.padding(.horizontal, 20).padding(.bottom, 30)
-            }
-            .navigationTitle("整理")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { access.presentationRequested = true } label: {
-                        Image(systemName: "person.crop.circle").accessibilityLabel("试用和购买")
+                    .tabItem { Label("归档", systemImage: "rectangle.stack") }
+
+                    NavigationStack {
+                        DuplicateReview(organizer: organizer, access: access)
+                            .toolbar { ToolbarItem(placement: .topBarTrailing) { settings } }
                     }
+                    .tabItem { Label("查重", systemImage: "square.on.square") }
+                }
+            } else {
+                NavigationStack {
+                    permissionPage
+                        .navigationTitle("相册助手")
+                        .toolbar { ToolbarItem(placement: .topBarTrailing) { settings } }
                 }
             }
-            .refreshable { await organizer.refresh() }
-            .sheet(isPresented: $showTargets) { TargetPicker(organizer: organizer) }
-            .sheet(isPresented: $access.presentationRequested) { AccessView(access: access) }
-            .alert("无法完成操作", isPresented: Binding(get: { organizer.problem != nil },
-                                                     set: { if !$0 { organizer.problem = nil } })) {
-                Button("好") { organizer.problem = nil }
-            } message: { Text(organizer.problem ?? "") }
         }
+        .sheet(isPresented: $access.presentationRequested) { AccessView(access: access) }
+        .alert("无法完成操作", isPresented: Binding(get: { organizer.problem != nil },
+                                                 set: { if !$0 { organizer.problem = nil } })) {
+            Button("好") { organizer.problem = nil }
+        } message: { Text(organizer.problem ?? "") }
+    }
+
+    private var settings: some View {
+        Menu {
+            Toggle(isOn: $organizer.allowCloud) {
+                Label("从 iCloud 读取缩略图", systemImage: "icloud.and.arrow.down")
+            }
+            .disabled(organizer.isScanning || organizer.duplicates.running)
+            Button { access.presentationRequested = true } label: {
+                Label("试用与买断", systemImage: "person.crop.circle")
+            }
+        } label: {
+            Image(systemName: "gearshape").accessibilityLabel("设置")
+        }
+    }
+
+    private var permissionPage: some View {
+        ContentUnavailableView {
+            Label("连接照片图库", systemImage: "photo.on.rectangle.angled")
+        } description: {
+            Text("推荐在设备上生成。归档和删除都需要你选择照片并确认。")
+        } actions: {
+            if organizer.authorization == .notDetermined {
+                Button("选择照片访问权限") { Task { await organizer.requestPermission() } }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button("打开照片访问设置") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }.buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private var archivePage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack {
+                    Label("\(organizer.libraryCount.formatted()) 个图库项目", systemImage: "photo.stack")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Spacer()
+                    if !typeSize.isAccessibilitySize && !organizer.recent.isEmpty {
+                        HStack(spacing: 2) {
+                            ForEach(organizer.recent.prefix(3), id: \.self) { id in
+                                PhotoTile(id: id, cloud: organizer.allowCloud).frame(width: 36, height: 36)
+                            }
+                        }.clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
+                    }
+                }
+                Divider()
+                scanSection
+                if !organizer.targets.isEmpty {
+                    Divider()
+                    suggestionsSection
+                }
+            }.padding(.horizontal, 20).padding(.vertical, 12)
+        }
+        .refreshable { await organizer.refresh() }
+        .sheet(isPresented: $showTargets) { TargetPicker(organizer: organizer) }
     }
 
     private var scanSection: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            Text("照片图库").font(.title2.bold())
-            Label("\(organizer.libraryCount.formatted()) 个项目", systemImage: "photo.stack")
-                .font(.subheadline).foregroundStyle(.secondary)
-            if !organizer.recent.isEmpty {
-                HStack(spacing: 2) {
-                    ForEach(organizer.recent, id: \.self) { id in
-                        SquareTile(id: id, cloud: organizer.allowCloud)
-                    }
-                }.clipShape(RoundedRectangle(cornerRadius: 6))
-                    .accessibilityLabel("最近的照片")
+        VStack(alignment: .leading, spacing: 12) {
+            Text("未归档项目").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            if organizer.targets.isEmpty {
+                Text("尚未加入任何普通相册的照片和视频。").font(.subheadline).foregroundStyle(.secondary)
+                Button { showTargets = true } label: {
+                    Label("选择参考相册", systemImage: "rectangle.stack.badge.plus")
+                        .frame(maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent).controlSize(.large).disabled(organizer.loading)
+            } else {
+                Button { showTargets = true } label: {
+                    HStack(spacing: 8) {
+                        Label("参考相册", systemImage: "rectangle.stack")
+                        Spacer()
+                        Text(referenceSummary).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(organizer.isScanning || organizer.loading)
+                if let status = organizer.statusText { scanStatus(status) }
+                let action = Button {
+                    if organizer.isScanning { organizer.pause() }
+                    else if access.requireAccess() { organizer.start() }
+                } label: {
+                    Label(organizer.isScanning ? "暂停分析" : "分析未归档项目",
+                          systemImage: organizer.isScanning ? "pause" : "sparkle.magnifyingglass")
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.large)
+                .disabled(organizer.loading || organizer.approval.isWriting || organizer.duplicates.deleting)
+                if organizer.isScanning || pendingAlbums.isEmpty { action.buttonStyle(.borderedProminent) }
+                else { action.buttonStyle(.bordered) }
             }
-            Divider()
-            Button { showTargets = true } label: {
-                HStack {
-                    Label("参考相册", systemImage: "rectangle.stack")
-                    Spacer()
-                    Text(organizer.targets.isEmpty ? "选择" : "\(organizer.targets.count) 个")
-                    Image(systemName: "chevron.right").font(.caption.bold())
-                }.contentShape(Rectangle())
-            }.disabled(organizer.isScanning || organizer.loading)
-            if organizer.isScanning || organizer.statusText != nil {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let p = organizer.progress, p.total > 0 {
-                        ProgressView(value: Double(p.examined), total: Double(p.total))
-                        Text("\(organizer.statusText ?? "") · \(p.examined.formatted()) / \(p.total.formatted())")
-                        if p.deferred > 0 { Text("\(p.deferred) 项缩略图暂不可读，下次扫描会重试。") }
-                        if p.weakMatches > 0 { Text("\(p.weakMatches.formatted()) 项没有明确匹配") }
-                    } else { Text(organizer.statusText ?? "") }
-                }.font(.footnote).foregroundStyle(.secondary)
-            }
-            Button {
-                if organizer.isScanning { organizer.pause() }
-                else if access.requireAccess() { organizer.start() }
-            } label: {
-                Label(organizer.isScanning ? "暂停分析" : "分析未归档项目",
-                      systemImage: organizer.isScanning ? "pause.fill" : "sparkle.magnifyingglass")
-                    .frame(maxWidth: .infinity).padding(.vertical, 5)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(organizer.targets.isEmpty || organizer.loading || organizer.approval.isWriting)
         }
     }
 
+    private var referenceSummary: String {
+        let chosen = organizer.chosenAlbums
+        return chosen.count == 1 ? chosen[0].title : "\(organizer.targets.count) 个相册"
+    }
+
+    @ViewBuilder private func scanStatus(_ status: String) -> some View {
+        if let p = organizer.progress, p.total > 0 {
+            VStack(alignment: .leading, spacing: 6) {
+                if organizer.isScanning { ProgressView(value: Double(p.examined), total: Double(p.total)) }
+                let summary = Text("\(status) · \(p.examined) / \(p.total) 项").monospacedDigit()
+                if p.deferred > 0 || p.weakMatches > 0 {
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if p.deferred > 0 { Text("\(p.deferred) 项缩略图暂不可读，下次扫描会重试。") }
+                            if p.weakMatches > 0 { Text("\(p.weakMatches) 项没有明确匹配") }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    } label: { summary }
+                } else { summary }
+            }.font(.footnote).foregroundStyle(.secondary)
+        } else { Text(status).font(.footnote).foregroundStyle(.secondary) }
+    }
+
     private var suggestionsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("归档建议").font(.title2.bold())
-            let albums = organizer.chosenAlbums.filter { (organizer.counts[$0.id] ?? 0) > 0 }
-            if albums.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("归档建议").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if !pendingAlbums.isEmpty {
+                    Text("\(organizer.counts.values.reduce(0, +)) 项待核对")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            if pendingAlbums.isEmpty {
                 Text(organizer.isScanning ? "正在寻找候选项目…" : "暂无待核对的建议。")
-                    .foregroundStyle(.secondary).font(.subheadline)
+                    .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 14)], alignment: .leading, spacing: 20) {
-                    ForEach(albums) { album in
+                LazyVStack(spacing: 0) {
+                    ForEach(pendingAlbums) { album in
                         NavigationLink {
                             AlbumReview(album: album, organizer: organizer, access: access)
+                                .toolbar(.hidden, for: .tabBar)
                         } label: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                SquareTile(id: album.coverID, cloud: organizer.allowCloud)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                                Text(album.title).font(.headline).lineLimit(1)
-                                Text("\(organizer.counts[album.id] ?? 0) 个待核对").font(.caption).foregroundStyle(.secondary)
-                            }.contentShape(Rectangle())
+                            HStack(spacing: 12) {
+                                PhotoTile(id: album.coverID, cloud: organizer.allowCloud)
+                                    .frame(width: 54, height: 54).clipShape(RoundedRectangle(cornerRadius: 6))
+                                Text(album.title).font(.headline).multilineTextAlignment(.leading)
+                                Spacer(minLength: 6)
+                                Text("\(organizer.counts[album.id] ?? 0) 项").font(.subheadline).foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                            }.padding(.vertical, 7).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
                 }
@@ -146,39 +209,46 @@ struct TargetPicker: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Toggle("允许从 iCloud 获取缩略图", isOn: $organizer.allowCloud)
-                } footer: { Text("默认只分析本机可读取的项目。") }
-                Section {
-                    ForEach(organizer.albums.filter { query.isEmpty || $0.title.localizedStandardContains(query) }) { album in
-                        Button {
-                            if !chosen.insert(album.id).inserted { chosen.remove(album.id) }
-                        } label: {
-                            HStack {
-                                PhotoTile(id: album.coverID, cloud: organizer.allowCloud)
-                                    .frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 5))
-                                VStack(alignment: .leading) {
-                                    Text(album.title).foregroundStyle(.primary)
-                                    HStack(spacing: 6) {
-                                        if album.isShared { Label("共享相册", systemImage: "person.2") }
-                                        Text("\(album.count) 个项目")
-                                    }.foregroundStyle(.secondary).font(.caption)
-                                }
-                                Spacer()
-                                Image(systemName: chosen.contains(album.id) ? "checkmark.circle.fill" : "circle")
-                            }.contentShape(Rectangle())
-                        }.disabled(album.count == 0)
-                    }
-                } header: { Text("以这些相册里的项目作参考") }
-                if organizer.albums.allSatisfy({ $0.count == 0 }) {
-                    Text("暂无可用示例。请在「照片」中检查普通相册或已加入的共享相册，再回来刷新。")
-                        .foregroundStyle(.secondary)
+                let matches = organizer.albums.filter { query.isEmpty || $0.title.localizedStandardContains(query) }
+                albumSection("普通相册", albums: matches.filter { !$0.isShared })
+                albumSection("共享相册", albums: matches.filter(\.isShared))
+                if matches.isEmpty {
+                    if query.isEmpty {
+                        Text("暂无参考相册。请在「照片」中检查普通相册或已加入的共享相册。").foregroundStyle(.secondary)
+                    } else { ContentUnavailableView.search(text: query) }
                 }
-            }.navigationTitle("参考相册").searchable(text: $query, prompt: "搜索相册")
+            }
+            .navigationTitle("参考相册").navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, prompt: "搜索相册")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { Task { await organizer.setTargets(chosen); dismiss() } }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func albumSection(_ title: String, albums: [AlbumInfo]) -> some View {
+        if !albums.isEmpty {
+            Section(title) {
+                ForEach(albums) { album in
+                    Button {
+                        if !chosen.insert(album.id).inserted { chosen.remove(album.id) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            PhotoTile(id: album.coverID, cloud: organizer.allowCloud)
+                                .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 5))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(album.title)
+                                Text("\(album.count) 个项目").foregroundStyle(.secondary).font(.caption)
+                            }
+                            Spacer()
+                            Image(systemName: chosen.contains(album.id) ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(chosen.contains(album.id) ? Color.accentColor : Color.secondary)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(album.count == 0)
+                        .accessibilityAddTraits(chosen.contains(album.id) ? .isSelected : [])
                 }
             }
         }

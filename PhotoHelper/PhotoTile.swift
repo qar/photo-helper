@@ -58,3 +58,16 @@ struct SquareTile: View {
             } }
     }
 }
+
+struct PhotoSelectionMark: View {
+    let selected: Bool
+
+    var body: some View {
+        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+            .font(.title3.weight(.semibold))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.white, Color.accentColor)
+            .background(Circle().fill(.black.opacity(0.45)))
+            .accessibilityHidden(true)
+    }
+}
