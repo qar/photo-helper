@@ -20,6 +20,7 @@ struct PhotoHelperApp: App {
                     } else if next == .background {
                         organizer.pause()
                         organizer.duplicates.pause()
+                        organizer.duplicates.cancelDeletion()
                         organizer.approval.cancel()
                     }
                 }
@@ -27,6 +28,7 @@ struct PhotoHelperApp: App {
                     if !status.allowsOrganizing {
                         organizer.pause()
                         organizer.duplicates.pause()
+                        organizer.duplicates.cancelDeletion()
                         organizer.approval.cancel()
                     }
                 }

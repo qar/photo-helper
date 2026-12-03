@@ -73,7 +73,7 @@ final class Organizer {
     }
 
     func start() {
-        guard scanTask == nil, !approval.isWriting, !targets.isEmpty, authorization == .authorized else { return }
+        guard scanTask == nil, !approval.isWriting, !duplicates.deleting, !targets.isEmpty, authorization == .authorized else { return }
         let selected = targets
         let cloud = allowCloud
         progress = nil
@@ -107,6 +107,16 @@ final class Organizer {
 
     func didFile(_ items: [Suggestion]) async {
         do { try await engine.complete(Set(items.map(\.id)), targets: targets) }
+        catch { problem = error.localizedDescription }
+        await refresh()
+    }
+
+    func didDelete(_ ids: Set<String>) async {
+        if let scanTask {
+            scanTask.cancel()
+            await scanTask.value
+        }
+        do { try await engine.forgetDeleted(ids) }
         catch { problem = error.localizedDescription }
         await refresh()
     }

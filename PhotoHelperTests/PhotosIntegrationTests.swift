@@ -186,4 +186,42 @@ final class PhotosIntegrationTests: XCTestCase {
         XCTAssertEqual(Set(after.map(\.id)).intersection(candidates), [untouched.id])
         #endif
     }
+
+    func testFavoritingOneSelectedPhotoRejectsTheEntireDeletion() async throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("This test changes only newly created simulator fixtures.")
+        #else
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: URL.documentsDirectory
+            .appendingPathComponent("allow-photo-helper-test-fixtures").path))
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { ctx in
+            UIColor.systemPurple.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 24, height: 24))
+        }
+        var ids: [String] = []
+        try PHPhotoLibrary.shared().performChangesAndWait {
+            for _ in 0..<3 {
+                if let item = PHAssetChangeRequest.creationRequestForAsset(from: image).placeholderForCreatedAsset {
+                    ids.append(item.localIdentifier)
+                }
+            }
+        }
+        let assets = try ids.map { try XCTUnwrap(PHAsset.readableAsset(withID: $0)) }
+        let photos = assets.map { asset in
+            DuplicatePhoto(id: asset.localIdentifier, date: asset.creationDate, width: asset.pixelWidth, height: asset.pixelHeight,
+                           favorite: asset.isFavorite, live: false, version: asset.indexVersion, canDelete: asset.canPerform(.delete))
+        }
+        guard photos.count == 3 else { return XCTFail("Missing simulator fixtures") }
+        let group = DuplicateGroup(keeper: photos[0], others: Array(photos.dropFirst()), exact: true)
+        let review = DuplicateReviewModel(result: DuplicateResult(groups: [group], progress: DuplicateProgress(), paused: false))
+        review.previewDeletion(groupID: group.id, selected: Set(ids.dropFirst()))
+        let plan = try XCTUnwrap(review.deletionPreview)
+        try PHPhotoLibrary.shared().performChangesAndWait { PHAssetChangeRequest(for: assets[2]).isFavorite = true }
+        do {
+            _ = try await review.confirmDeletion(id: plan.id, accessAllowed: true, writer: SystemDuplicateDeleter())
+            XCTFail("A newly favorited photo was accepted for deletion")
+        } catch LibraryProblem.changed { }
+        XCTAssertEqual(PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).count, 3)
+        XCTAssertEqual(review.result?.groups.first?.others.count, 2)
+        #endif
+    }
 }

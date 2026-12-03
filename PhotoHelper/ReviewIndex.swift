@@ -189,7 +189,7 @@ final class ReviewIndex {
             try statement("INSERT OR REPLACE INTO duplicate_print_v1 (id, version, hash, colors, digest) VALUES (?, ?, ?, ?, ?)") { stmt in
                 for sample in samples {
                     bind(sample.photo.id, to: stmt, at: 1)
-                    sqlite3_bind_double(stmt, 2, sample.version)
+                    sqlite3_bind_double(stmt, 2, sample.photo.version)
                     sqlite3_bind_int64(stmt, 3, Int64(bitPattern: sample.visual.hash))
                     bind(sample.visual.colors, to: stmt, at: 4)
                     if let digest = sample.digest { bind(digest, to: stmt, at: 5) }

@@ -51,6 +51,27 @@ struct DuplicateResult {
     let groups: [DuplicateGroup]
     let progress: DuplicateProgress
     let paused: Bool
+    let keeperIDs: Set<String>
+
+    init(groups: [DuplicateGroup], progress: DuplicateProgress, paused: Bool) {
+        self.groups = groups
+        self.progress = progress
+        self.paused = paused
+        keeperIDs = Set(groups.map(\.keeper.id))
+    }
+
+    func canSelectForDeletion(_ photo: DuplicatePhoto) -> Bool {
+        photo.canDelete && !photo.favorite && !keeperIDs.contains(photo.id)
+    }
+
+    func removing(_ ids: Set<String>) -> Self {
+        let remaining = groups.compactMap { group -> DuplicateGroup? in
+            let others = group.others.filter { !ids.contains($0.id) }
+            guard !ids.contains(group.keeper.id), !others.isEmpty else { return nil }
+            return DuplicateGroup(keeper: group.keeper, others: others, exact: group.exact)
+        }
+        return Self(groups: remaining, progress: progress, paused: paused)
+    }
 }
 
 private struct OriginalCandidateKey: Hashable {
@@ -75,15 +96,17 @@ extension LibraryEngine {
             if Task.isCancelled { break }
             let asset = assets.object(at: index)
             let id = asset.localIdentifier, version = asset.indexVersion
+            let shared = scope.isSharedSource(asset)
             let photo = DuplicatePhoto(id: id, date: asset.creationDate, width: asset.pixelWidth, height: asset.pixelHeight,
                                        favorite: asset.isFavorite, live: asset.mediaSubtypes.contains(.photoLive),
-                                       isShared: scope.isSharedSource(asset))
+                                       version: version, canDelete: asset.canPerform(.delete) && shared == asset.sourceType.contains(.typeCloudShared),
+                                       isShared: shared)
             if let cached = cache[id], cached.version == version {
-                samples.append(DuplicateSample(photo: photo, visual: cached.visual, version: version, digest: cached.digest))
+                samples.append(DuplicateSample(photo: photo, visual: cached.visual, digest: cached.digest))
                 obsolete.remove(id)
             } else if let image = await ThumbnailRequest().load(asset, cloud: cloud, oriented: true),
                       let visual = VisualFingerprint(image: image) {
-                let sample = DuplicateSample(photo: photo, visual: visual, version: version)
+                let sample = DuplicateSample(photo: photo, visual: visual)
                 samples.append(sample)
                 pending.append(sample)
                 obsolete.remove(id)
@@ -142,7 +165,7 @@ extension LibraryEngine {
         if let digest = sample.digest { return digest }
         guard !Task.isCancelled, !sample.photo.live,
               let asset = PHAsset.readableAsset(withID: sample.photo.id),
-              asset.indexVersion == sample.version else { return nil }
+              asset.indexVersion == sample.photo.version else { return nil }
         let resources = PHAssetResource.assetResources(for: asset)
         // An edited photo, a RAW pair or a Live Photo can carry distinct adjustments or motion.
         guard resources.count == 1, let original = resources.first, original.type == .photo,
