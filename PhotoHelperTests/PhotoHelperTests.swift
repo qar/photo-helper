@@ -128,11 +128,22 @@ final class PhotoHelperTests: XCTestCase {
         }
         let keeper = photo("keeper"), otherKeeper = photo("otherKeeper"), copy = photo("copy")
         let group = DuplicateGroup(keeper: keeper, others: [otherKeeper, copy, photo("favorite", favorite: true), photo("readonly", writable: false)], exact: false)
-        let exact = DuplicateGroup(keeper: otherKeeper, others: [photo("otherCopy")], exact: true)
+        let replacement = photo("otherCopy")
+        let exact = DuplicateGroup(keeper: otherKeeper, others: [replacement], exact: true)
         let initial = DuplicateResult(groups: [group, exact], progress: DuplicateProgress(), paused: false)
         let review = DuplicateReviewModel(result: initial)
         let writer = Writer()
-        for blocked in ["keeper", "otherKeeper", "otherCopy", "favorite", "readonly", "missing"] {
+        review.previewDeletion(groupID: group.id, selected: [otherKeeper.id])
+        XCTAssertEqual(review.deletionPreview?.photos.map(\.id), [otherKeeper.id])
+        let remaining = initial.removing([otherKeeper.id])
+        XCTAssertEqual(remaining.groups.map(\.id), [group.id])
+        XCTAssertEqual(remaining.groups.first?.others.first?.id, replacement.id)
+        let threeCopies = DuplicateGroup(keeper: otherKeeper, others: [replacement, photo("third")], exact: true)
+        let promoted = DuplicateResult(groups: [group, threeCopies], progress: DuplicateProgress(), paused: false)
+            .removing([otherKeeper.id])
+        XCTAssertEqual(promoted.groups.last?.keeper.id, replacement.id)
+        XCTAssertEqual(promoted.groups.last?.others.map(\.id), ["third"])
+        for blocked in ["keeper", "otherCopy", "favorite", "readonly", "missing"] {
             review.previewDeletion(groupID: group.id, selected: ["copy", blocked])
             XCTAssertNil(review.deletionPreview)
         }

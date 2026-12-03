@@ -9,7 +9,7 @@ struct DuplicateDeletionPlan: Identifiable {
 
     init?(result: DuplicateResult, groupID: String, selected: Set<String>) {
         guard !selected.isEmpty, let group = result.groups.first(where: { $0.id == groupID }) else { return nil }
-        let photos = group.others.filter { selected.contains($0.id) && result.canSelectForDeletion($0) }
+        let photos = group.others.filter { selected.contains($0.id) && group.canSelectForDeletion($0) }
         guard photos.count == selected.count, Set(photos.map(\.id)) == selected else { return nil }
         self.groupID = groupID
         self.keeper = group.keeper
