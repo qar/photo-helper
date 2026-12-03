@@ -27,7 +27,7 @@ struct LibraryView: View {
                         ContentUnavailableView {
                             Label("连接照片图库", systemImage: "photo.on.rectangle.angled")
                         } description: {
-                            Text("推荐在设备上生成。只有你选好照片并确认后，照片才会加入指定相册。")
+                            Text("推荐在设备上生成。归档和删除都需要你选择照片并确认。")
                         } actions: {
                             if organizer.authorization == .notDetermined {
                                 Button("选择照片访问权限") { Task { await organizer.requestPermission() } }

@@ -1,3 +1,4 @@
+import Photos
 import XCTest
 @testable import PhotoHelper
 
@@ -68,12 +69,65 @@ final class PhotoHelperTests: XCTestCase {
     }
 
     func testDuplicateGroupPrefersPersonalPhotoToSharedCopy() {
-        let personal = DuplicatePhoto(id: "personal", date: nil, width: 200, height: 200, favorite: false, live: false)
+        let personal = DuplicatePhoto(id: "personal", date: nil, width: 200, height: 200, favorite: false, live: false, version: 1, canDelete: true)
         let shared = DuplicatePhoto(id: "shared", date: nil, width: 200, height: 200,
-                                    favorite: false, live: false, isShared: true)
+                                    favorite: false, live: false, version: 1, canDelete: false, isShared: true)
         let visual = VisualFingerprint(hash: 0, colors: Data(repeating: 90, count: 192))
-        let samples = [shared, personal].map { DuplicateSample(photo: $0, visual: visual, version: 1) }
+        let samples = [shared, personal].map { DuplicateSample(photo: $0, visual: visual) }
         XCTAssertEqual(DuplicateMatcher.groups(samples).first?.map(\.photo.id), ["personal", "shared"])
+    }
+
+    @MainActor func testManualDuplicateDeletionOnlyAcceptsCurrentReviewedSelection() async throws {
+        final class Writer: DuplicateDeleting {
+            var calls: [[String]] = []
+            var cancel = false
+            func delete(_ plan: DuplicateDeletionPlan) async throws {
+                calls.append(plan.photos.map(\.id))
+                if cancel { throw NSError(domain: PHPhotosErrorDomain, code: PHPhotosError.Code.userCancelled.rawValue) }
+            }
+        }
+        func photo(_ id: String, favorite: Bool = false, writable: Bool = true) -> DuplicatePhoto {
+            DuplicatePhoto(id: id, date: nil, width: 20, height: 10, favorite: favorite, live: false, version: 1, canDelete: writable)
+        }
+        let keeper = photo("keeper"), otherKeeper = photo("otherKeeper"), copy = photo("copy")
+        let group = DuplicateGroup(keeper: keeper, others: [otherKeeper, copy, photo("favorite", favorite: true), photo("readonly", writable: false)], exact: false)
+        let exact = DuplicateGroup(keeper: otherKeeper, others: [photo("otherCopy")], exact: true)
+        let initial = DuplicateResult(groups: [group, exact], progress: DuplicateProgress(), paused: false)
+        let review = DuplicateReviewModel(result: initial)
+        let writer = Writer()
+        for blocked in ["keeper", "otherKeeper", "otherCopy", "favorite", "readonly", "missing"] {
+            review.previewDeletion(groupID: group.id, selected: ["copy", blocked])
+            XCTAssertNil(review.deletionPreview)
+        }
+        review.previewDeletion(groupID: group.id, selected: [])
+        XCTAssertNil(review.deletionPreview)
+        func propose() throws -> UUID {
+            review.previewDeletion(groupID: group.id, selected: [copy.id])
+            return try XCTUnwrap(review.deletionPreview?.id)
+        }
+        let cancelled = try propose()
+        review.cancelDeletion()
+        _ = try await review.confirmDeletion(id: cancelled, accessAllowed: true, writer: writer)
+        let expired = try propose()
+        do {
+            _ = try await review.confirmDeletion(id: expired, accessAllowed: false, writer: writer)
+            XCTFail("Expired access allowed deleting")
+        } catch LibraryProblem.unavailable { }
+        let current = try propose()
+        _ = try await review.confirmDeletion(id: expired, accessAllowed: true, writer: writer)
+        XCTAssertTrue(writer.calls.isEmpty)
+        writer.cancel = true
+        let refused = try await review.confirmDeletion(id: current, accessAllowed: true, writer: writer)
+        XCTAssertTrue(refused.isEmpty)
+        XCTAssertEqual(review.result?.groups.first?.others.count, 4)
+        writer.cancel = false
+        let confirmed = try propose()
+        let deleted = try await review.confirmDeletion(id: confirmed, accessAllowed: true, writer: writer)
+        _ = try await review.confirmDeletion(id: confirmed, accessAllowed: true, writer: writer)
+        XCTAssertEqual(writer.calls, [["copy"], ["copy"]])
+        XCTAssertEqual(deleted, ["copy"])
+        XCTAssertEqual(review.result?.groups.first?.others.map(\.id), ["otherKeeper", "favorite", "readonly"])
+        XCTAssertEqual(initial.removing(["otherCopy"]).groups.map(\.id), [group.id])
     }
 
     func testTrialEndsAtExactlySevenDaysAndRefundFallsBack() {
@@ -145,8 +199,8 @@ final class PhotoHelperTests: XCTestCase {
 
     func testSimilarGroupsMatchTheKeeperDirectlyAndPreferFavorites() throws {
         func sample(_ id: String, hash: UInt64, color: UInt8, favorite: Bool = false, width: Int = 400) -> DuplicateSample {
-            let photo = DuplicatePhoto(id: id, date: nil, width: width, height: 400, favorite: favorite, live: false)
-            return DuplicateSample(photo: photo, visual: VisualFingerprint(hash: hash, colors: Data(repeating: color, count: 192)), version: 1)
+            let photo = DuplicatePhoto(id: id, date: nil, width: width, height: 400, favorite: favorite, live: false, version: 1, canDelete: true)
+            return DuplicateSample(photo: photo, visual: VisualFingerprint(hash: hash, colors: Data(repeating: color, count: 192)))
         }
         let keeper = sample("a", hash: 0, color: 80, favorite: true)
         let near = sample("b", hash: 0b111, color: 89)
@@ -161,8 +215,8 @@ final class PhotoHelperTests: XCTestCase {
         let visual = VisualFingerprint(hash: 728, colors: Data(repeating: 123, count: 192))
         let samples = (0..<44_000).map { index in
             let photo = DuplicatePhoto(id: String(index), date: nil, width: 400, height: 300,
-                                       favorite: index == 43_999, live: false)
-            return DuplicateSample(photo: photo, visual: visual, version: 1)
+                                       favorite: index == 43_999, live: false, version: 1, canDelete: true)
+            return DuplicateSample(photo: photo, visual: visual)
         }
         let groups = DuplicateMatcher.groups(samples)
         XCTAssertEqual(groups.count, 1)

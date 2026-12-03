@@ -72,6 +72,8 @@ struct DuplicatePhoto: Identifiable {
     let height: Int
     let favorite: Bool
     let live: Bool
+    let version: Double
+    let canDelete: Bool
     var isShared = false
 
     func preferred(to other: Self) -> Bool {
@@ -88,7 +90,6 @@ struct DuplicatePhoto: Identifiable {
 struct DuplicateSample {
     let photo: DuplicatePhoto
     let visual: VisualFingerprint
-    let version: Double
     var digest: Data?
 }
 
