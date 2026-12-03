@@ -62,6 +62,7 @@ final class DuplicateReviewModel {
                     await self?.receive(update, generation: current)
                 }
                 guard generation == current else { return }
+                progress = found.progress
                 result = found
             } catch {
                 guard generation == current else { return }
@@ -125,6 +126,10 @@ struct DuplicateReview: View {
                         Image(systemName: "chevron.up.chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(review.running || review.deleting)
+                if review.running || review.result?.paused == true {
+                    DuplicateScanView(progress: review.progress, paused: review.stopping || !review.running,
+                                      cloud: organizer.allowCloud)
+                }
                 if let result = review.result, !review.running, !result.paused {
                     HStack {
                         Text("已检查 \(result.progress.examined) 张照片").font(.subheadline).foregroundStyle(.secondary)
@@ -136,13 +141,8 @@ struct DuplicateReview: View {
                 } else {
                     actionButton.buttonStyle(.borderedProminent)
                 }
-                if review.running {
-                    scanProgress
-                } else if let result = review.result {
+                if !review.running, let result = review.result {
                     VStack(alignment: .leading, spacing: 4) {
-                        if result.paused {
-                            Text("已暂停 · 已检查 \(result.progress.examined) / \(result.progress.total) 张")
-                        }
                         if result.progress.unavailable > 0 { Text("\(result.progress.unavailable) 张缩略图暂不可读。") }
                     }.font(.footnote).foregroundStyle(.secondary)
                 }
@@ -185,19 +185,6 @@ struct DuplicateReview: View {
         if review.running { return "暂停检测" }
         guard let result = review.result else { return "开始检测" }
         return result.paused ? "继续检测" : "重新检测"
-    }
-
-    private var scanProgress: some View {
-        let p = review.progress
-        return VStack(alignment: .leading, spacing: 6) {
-            if let groups = p.groupsToCheck {
-                ProgressView(value: Double(p.groupsChecked), total: Double(max(1, groups)))
-                Text("核对本机文件 · \(p.groupsChecked) / \(groups) 组")
-            } else if p.total > 0 {
-                ProgressView(value: Double(p.examined), total: Double(p.total))
-                Text("已检测 \(p.examined) / \(p.total) 张")
-            } else { ProgressView("正在读取图库…") }
-        }.font(.footnote).foregroundStyle(.secondary)
     }
 
     private func resultList(_ groups: [DuplicateGroup]) -> some View {

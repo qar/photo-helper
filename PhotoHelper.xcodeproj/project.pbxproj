@@ -29,6 +29,7 @@
 		D58DDB28433762E292ED84F8 /* PhotoTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9BB28FCC64E8CDC17409689 /* PhotoTile.swift */; };
 		D6909653B4B2A8E3138D7228 /* PhotoHelper.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 36D20078C49D48B270AF4670 /* PhotoHelper.storekit */; };
 		D900B76B16087A5EECEEB62C /* PhotosIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2F2CDBE682026BF9551BAE9 /* PhotosIntegrationTests.swift */; };
+		E834A51AA751B9D1263490D2 /* DuplicateScanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4259F67B93CEB03BFEF08E1 /* DuplicateScanView.swift */; };
 		F66F8E185F38C563F87B151F /* AccessStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 868438CA3739F36BD47181EA /* AccessStore.swift */; };
 /* End PBXBuildFile section */
 
@@ -64,6 +65,7 @@
 		90BEA444D41916641924CFD7 /* PhotoHelper.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PhotoHelper.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		93B1FA788C0CFEAF6F2BF0DD /* DuplicateDeletion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateDeletion.swift; sourceTree = "<group>"; };
 		99B568D0F38CD8D087EC60A6 /* ReviewApproval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewApproval.swift; sourceTree = "<group>"; };
+		B4259F67B93CEB03BFEF08E1 /* DuplicateScanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateScanView.swift; sourceTree = "<group>"; };
 		C47AE935F39870A7C7D02768 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		C8B9D53C2E9070D8372FDDCE /* PhotoHelperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoHelperTests.swift; sourceTree = "<group>"; };
 		E2F2CDBE682026BF9551BAE9 /* PhotosIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosIntegrationTests.swift; sourceTree = "<group>"; };
@@ -114,6 +116,7 @@
 				27E62BDEE855C386074CB99D /* DuplicateMatcher.swift */,
 				71E996266542621AFDE531A4 /* DuplicateReview.swift */,
 				FD9D5AE4D1C406A3D9684CCC /* DuplicateScanner.swift */,
+				B4259F67B93CEB03BFEF08E1 /* DuplicateScanView.swift */,
 				0BA01DF515AE4EFA2EE0A21C /* LibraryEngine.swift */,
 				269CE3DAEB97E47C471BF6B5 /* LibraryView.swift */,
 				2CBB444FB9D7B5F5E26431FF /* Organizer.swift */,
@@ -268,6 +271,7 @@
 				44CFD2EA0D7695D60B3CB64F /* DuplicateDeletion.swift in Sources */,
 				1937C25B56D02A17336AA751 /* DuplicateMatcher.swift in Sources */,
 				4D27A264B1CEAA8F1CD69421 /* DuplicateReview.swift in Sources */,
+				E834A51AA751B9D1263490D2 /* DuplicateScanView.swift in Sources */,
 				2E72EA0E1598DC462C74D513 /* DuplicateScanner.swift in Sources */,
 				5605FF0CACA6A91951DE1729 /* LibraryEngine.swift in Sources */,
 				22A469560FE69400EF45FE8F /* LibraryView.swift in Sources */,

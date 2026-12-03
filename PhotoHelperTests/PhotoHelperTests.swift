@@ -105,13 +105,14 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertTrue(writer.received.isEmpty)
     }
 
-    func testDuplicateGroupPrefersPersonalPhotoToSharedCopy() {
+    func testDuplicateGroupPrefersPersonalPhotoToSharedCopy() async {
         let personal = DuplicatePhoto(id: "personal", date: nil, width: 200, height: 200, favorite: false, live: false, version: 1, canDelete: true)
         let shared = DuplicatePhoto(id: "shared", date: nil, width: 200, height: 200,
                                     favorite: false, live: false, version: 1, canDelete: false, isShared: true)
         let visual = VisualFingerprint(hash: 0, colors: Data(repeating: 90, count: 192))
         let samples = [shared, personal].map { DuplicateSample(photo: $0, visual: visual) }
-        XCTAssertEqual(DuplicateMatcher.groups(samples).first?.map(\.photo.id), ["personal", "shared"])
+        let groups = await DuplicateMatcher.groups(samples)
+        XCTAssertEqual(groups.first?.map(\.photo.id), ["personal", "shared"])
     }
 
     @MainActor func testManualDuplicateDeletionOnlyAcceptsCurrentReviewedSelection() async throws {
@@ -245,7 +246,7 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertTrue(LibraryEngine.recommends(best: 0.37, runnerUp: 0.60))
     }
 
-    func testSimilarGroupsMatchTheKeeperDirectlyAndPreferFavorites() throws {
+    func testSimilarGroupsMatchTheKeeperDirectlyAndPreferFavorites() async {
         func sample(_ id: String, hash: UInt64, color: UInt8, favorite: Bool = false, width: Int = 400) -> DuplicateSample {
             let photo = DuplicatePhoto(id: id, date: nil, width: width, height: 400, favorite: favorite, live: false, version: 1, canDelete: true)
             return DuplicateSample(photo: photo, visual: VisualFingerprint(hash: hash, colors: Data(repeating: color, count: 192)))
@@ -255,18 +256,23 @@ final class PhotoHelperTests: XCTestCase {
         let chain = sample("c", hash: 0b111111, color: 97)
         let otherColor = sample("d", hash: 0, color: 200)
         let landscape = sample("e", hash: 0, color: 80, width: 600)
-        let groups = DuplicateMatcher.groups([landscape, chain, near, otherColor, keeper])
+        let groups = await DuplicateMatcher.groups([landscape, chain, near, otherColor, keeper])
         XCTAssertEqual(groups.map { $0.map(\.photo.id) }, [["a", "b"]])
     }
 
-    func testMatching44000PhotoRecordsKeepsEveryMemberOfALargeGroup() {
+    func testMatching44000PhotoRecordsKeepsEveryMemberOfALargeGroup() async {
         let visual = VisualFingerprint(hash: 728, colors: Data(repeating: 123, count: 192))
         let samples = (0..<44_000).map { index in
             let photo = DuplicatePhoto(id: String(index), date: nil, width: 400, height: 300,
                                        favorite: index == 43_999, live: false, version: 1, canDelete: true)
             return DuplicateSample(photo: photo, visual: visual)
         }
-        let groups = DuplicateMatcher.groups(samples)
+        var lastCount = 0
+        let groups = await DuplicateMatcher.groups(samples) { count, _ in
+            XCTAssertGreaterThan(count, lastCount)
+            lastCount = count
+        }
+        XCTAssertEqual(lastCount, samples.count)
         XCTAssertEqual(groups.count, 1)
         XCTAssertEqual(groups.first?.count, 44_000)
         XCTAssertEqual(groups.first?.first?.photo.id, "43999")

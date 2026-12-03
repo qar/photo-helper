@@ -39,12 +39,30 @@ struct CachedDuplicatePrint {
     let digest: Data?
 }
 
+enum DuplicateScanPhase { case reading, matching, checking }
+
+struct DuplicateScanSample {
+    let id: String
+    let colors: Data
+
+    init(_ sample: DuplicateSample) {
+        id = sample.photo.id
+        colors = sample.visual.colors
+    }
+}
+
 struct DuplicateProgress {
     var examined = 0
     var total = 0
     var unavailable = 0
+    var matched = 0
     var groupsChecked = 0
-    var groupsToCheck: Int?
+    var groupsToCheck = 0
+    var filesCheckedInGroup = 0
+    var filesInGroup = 0
+    var phase = DuplicateScanPhase.reading
+    var sample: DuplicateScanSample?
+    var comparison: DuplicateScanSample?
 }
 
 struct DuplicateResult {
@@ -88,6 +106,9 @@ extension LibraryEngine {
         var progress = DuplicateProgress(total: assets.count)
         var samples: [DuplicateSample] = []
         var pending: [DuplicateSample] = []
+        let clock = ContinuousClock()
+        var nextUpdate = clock.now
+        let displayInterval = Duration.milliseconds(750)
         await report(progress)
         for index in 0..<assets.count {
             if Task.isCancelled { break }
@@ -113,37 +134,80 @@ extension LibraryEngine {
             if progress.examined.isMultiple(of: 64) {
                 try store.saveDuplicatePrints(pending)
                 pending.removeAll(keepingCapacity: true)
+            }
+            if clock.now >= nextUpdate {
+                progress.sample = samples.last.map(DuplicateScanSample.init)
                 await report(progress)
+                nextUpdate = clock.now.advanced(by: displayInterval)
             }
         }
         try store.saveDuplicatePrints(pending)
         if scope == .all, progress.examined == assets.count { try store.pruneDuplicatePrints(obsolete) }
-        let matches = DuplicateMatcher.groups(samples)
-        progress.groupsToCheck = matches.count
-        await report(progress)
+        progress.sample = samples.last.map(DuplicateScanSample.init)
+        if !Task.isCancelled && !samples.isEmpty {
+            progress.phase = .matching
+            await report(progress)
+        }
+        let matches = await DuplicateMatcher.groups(samples) { count, sample in
+            guard !Task.isCancelled else { return }
+            progress.matched = count
+            if clock.now >= nextUpdate {
+                progress.sample = DuplicateScanSample(sample)
+                await report(progress)
+                nextUpdate = clock.now.advanced(by: displayInterval)
+            }
+        }
+        nextUpdate = clock.now
         var groups: [DuplicateGroup] = []
         for match in matches {
-            groups += try await classify(match, store: store)
-            progress.groupsChecked += 1
-            if !Task.isCancelled { await report(progress) }
+            if !Task.isCancelled {
+                progress.phase = .checking
+                progress.groupsToCheck = matches.count
+                progress.filesCheckedInGroup = 0
+                progress.filesInGroup = 0
+                progress.sample = DuplicateScanSample(match[0])
+                progress.comparison = DuplicateScanSample(match[1])
+                if clock.now >= nextUpdate {
+                    await report(progress)
+                    nextUpdate = clock.now.advanced(by: displayInterval)
+                }
+            }
+            groups += try await classify(match, store: store) { first, second, completed, total in
+                guard !Task.isCancelled else { return }
+                progress.filesCheckedInGroup = completed
+                progress.filesInGroup = total
+                if clock.now >= nextUpdate {
+                    progress.sample = DuplicateScanSample(first)
+                    progress.comparison = DuplicateScanSample(second)
+                    await report(progress)
+                    nextUpdate = clock.now.advanced(by: displayInterval)
+                }
+            }
+            if !Task.isCancelled { progress.groupsChecked += 1 }
         }
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { throw LibraryProblem.permission }
         groups.sort { $0.keeper.date == $1.keeper.date ? $0.id < $1.id : ($0.keeper.date ?? .distantPast) > ($1.keeper.date ?? .distantPast) }
         return DuplicateResult(groups: groups, progress: progress, paused: Task.isCancelled)
     }
 
-    private func classify(_ match: [DuplicateSample], store: ReviewIndex) async throws -> [DuplicateGroup] {
+    private func classify(_ match: [DuplicateSample], store: ReviewIndex,
+                          checking: (DuplicateSample, DuplicateSample, Int, Int) async -> Void) async throws -> [DuplicateGroup] {
         let candidates = Dictionary(grouping: match) {
             OriginalCandidateKey(width: $0.photo.width, height: $0.photo.height, visual: $0.visual)
         }
         var groups: [DuplicateGroup] = []
         var copies: Set<String> = []
-        for possibleCopies in candidates.values where possibleCopies.count > 1 {
+        let batches = candidates.values.filter { $0.count > 1 }
+        let total = batches.reduce(0) { $0 + $1.count }
+        var completed = 0
+        for possibleCopies in batches {
             var originals: [Data: [DuplicatePhoto]] = [:]
-            for sample in possibleCopies {
+            for (index, sample) in possibleCopies.enumerated() {
                 if let digest = try await originalDigest(for: sample, store: store) {
                     originals[digest, default: []].append(sample.photo)
                 }
+                completed += 1
+                await checking(possibleCopies[0], index == 0 ? possibleCopies[1] : sample, completed, total)
             }
             for identical in originals.values where identical.count > 1 {
                 let others = Array(identical.dropFirst())
