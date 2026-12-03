@@ -88,7 +88,7 @@ final class Organizer {
                     await self?.receive(update)
                 }
                 scanPaused = false
-                if case .matching(total: 0, sample: _) = progress?.phase {
+                if case .matching(total: 0) = progress?.phase {
                     statusText = "本轮没有需要重新分析的项目"
                 } else { statusText = "本轮分析完成" }
             } catch is CancellationError {

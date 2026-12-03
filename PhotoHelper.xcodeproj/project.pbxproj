@@ -28,6 +28,7 @@
 		BBFB130741E6972F27F0F85F /* ScanViewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B8A3CD0F174974267FC38BE /* ScanViewport.swift */; };
 		BC0AB5F2F752CE7244474FF5 /* Organizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CBB444FB9D7B5F5E26431FF /* Organizer.swift */; };
 		C6911094B0150CEBD4EFF55F /* PhotoHelperApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D0596055371679BFBC44550 /* PhotoHelperApp.swift */; };
+		D2EE085F062E81E039636948 /* ArchivePhotoReel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A6A0DD94F0AE5765BF3A4DA /* ArchivePhotoReel.swift */; };
 		D58DDB28433762E292ED84F8 /* PhotoTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9BB28FCC64E8CDC17409689 /* PhotoTile.swift */; };
 		D6909653B4B2A8E3138D7228 /* PhotoHelper.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 36D20078C49D48B270AF4670 /* PhotoHelper.storekit */; };
 		D900B76B16087A5EECEEB62C /* PhotosIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2F2CDBE682026BF9551BAE9 /* PhotosIntegrationTests.swift */; };
@@ -57,6 +58,7 @@
 		2CBB444FB9D7B5F5E26431FF /* Organizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Organizer.swift; sourceTree = "<group>"; };
 		2D0596055371679BFBC44550 /* PhotoHelperApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoHelperApp.swift; sourceTree = "<group>"; };
 		36D20078C49D48B270AF4670 /* PhotoHelper.storekit */ = {isa = PBXFileReference; path = PhotoHelper.storekit; sourceTree = "<group>"; };
+		4A6A0DD94F0AE5765BF3A4DA /* ArchivePhotoReel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchivePhotoReel.swift; sourceTree = "<group>"; };
 		4C47B2BFB74FD53FB0252105 /* PhotoHelperTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PhotoHelperTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4DAF0611D2AE642DD6006EF1 /* Development.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Development.entitlements; sourceTree = "<group>"; };
 		644A9E90CE013BD344CE8302 /* AccessView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessView.swift; sourceTree = "<group>"; };
@@ -114,6 +116,7 @@
 			children = (
 				644A9E90CE013BD344CE8302 /* AccessView.swift */,
 				8D15D0C238B66798E1C026E2 /* AlbumReview.swift */,
+				4A6A0DD94F0AE5765BF3A4DA /* ArchivePhotoReel.swift */,
 				D9BB0EDBFCE00510CC855459 /* ArchiveScanView.swift */,
 				84A79EFCEA029EFB9BCBB148 /* Assets.xcassets */,
 				4DAF0611D2AE642DD6006EF1 /* Development.entitlements */,
@@ -274,6 +277,7 @@
 				F66F8E185F38C563F87B151F /* AccessStore.swift in Sources */,
 				6BFFF5ECB8246A1668301BC3 /* AccessView.swift in Sources */,
 				0FF3FB8B5CA248F025249495 /* AlbumReview.swift in Sources */,
+				D2EE085F062E81E039636948 /* ArchivePhotoReel.swift in Sources */,
 				26280FC370145DA8770B185E /* ArchiveScanView.swift in Sources */,
 				44CFD2EA0D7695D60B3CB64F /* DuplicateDeletion.swift in Sources */,
 				1937C25B56D02A17336AA751 /* DuplicateMatcher.swift in Sources */,
