@@ -6,8 +6,14 @@ struct LibraryView: View {
     @Bindable var access: AccessStore
     @State private var showTargets = false
     @State private var confirmDiscard = false
+    @State private var pendingDiscard: PendingDiscard?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openURL) private var openURL
+
+    private struct PendingDiscard {
+        let targets: Set<String>
+        let count: Int
+    }
 
     private var pendingAlbums: [AlbumInfo] {
         organizer.chosenAlbums.filter { organizer.pendingAlbums[$0.id] != nil }
@@ -150,18 +156,22 @@ struct LibraryView: View {
                           (organizer.isScanning && organizer.scanPaused))
                 if organizer.isScanning || pendingAlbums.isEmpty { action.buttonStyle(.borderedProminent) }
                 else { action.buttonStyle(.bordered) }
-                if organizer.scanPaused && !organizer.isScanning {
-                    Button("放弃本轮建议", role: .destructive) { confirmDiscard = true }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .disabled(organizer.isDiscarding || organizer.approval.isWriting)
-                        .confirmationDialog("放弃这次分析的归档建议？", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                            Button("放弃本轮建议", role: .destructive) { Task { await organizer.discardPausedScan() } }
-                            Button("取消", role: .cancel) { }
-                        } message: {
-                            Text("本轮待核对的建议将撤回。下次分析时可以重新识别这些照片。")
-                        }
+                if organizer.isScanning || organizer.scanPaused {
+                    Button(role: .destructive) {
+                        organizer.pause()
+                        confirmDiscard = true
+                    } label: {
+                        Label(organizer.isDiscarding ? "正在放弃分析…" : "放弃本次分析", systemImage: "xmark.circle")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }.disabled(organizer.isDiscarding || organizer.approval.isWriting)
                 }
             }
+        }
+        .confirmationDialog("放弃本次分析？", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("确认放弃", role: .destructive) { Task { await organizer.discardCurrentScan() } }
+            Button("保留进度", role: .cancel) { }
+        } message: {
+            Text("本次分析将结束，本轮新增的待核对建议会撤回。")
         }
     }
 
@@ -189,17 +199,25 @@ struct LibraryView: View {
     }
 
     private var suggestionsSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let count = organizer.pendingAlbums.values.reduce(0) { $0 + $1.count }
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("归档建议").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
-                if !pendingAlbums.isEmpty {
-                    Text("\(organizer.pendingAlbums.values.reduce(0) { $0 + $1.count }) 项待核对")
+                if count > 0 {
+                    Text("\(count) 项待核对")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
+            if count > 0 && !organizer.isScanning && !organizer.scanPaused {
+                Button("放弃全部待核对建议", role: .destructive) {
+                    pendingDiscard = PendingDiscard(targets: organizer.targets, count: count)
+                }
+                .frame(minHeight: 44)
+                .disabled(organizer.isDiscarding || organizer.approval.isWriting || organizer.loading)
+            }
             if pendingAlbums.isEmpty {
-                Text(organizer.isScanning ? "正在寻找候选项目…" : "暂无待核对的建议。")
+                Text(count > 0 ? "对应的参考相册暂不可用。" : (organizer.isScanning ? "正在寻找候选项目…" : "暂无待核对的建议。"))
                     .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
             } else {
                 LazyVStack(spacing: 0) {
@@ -221,6 +239,14 @@ struct LibraryView: View {
                 }
             }
         }
+        .confirmationDialog("放弃全部 \(pendingDiscard?.count ?? 0) 条待核对建议？",
+                            isPresented: Binding(get: { pendingDiscard != nil }, set: { if !$0 { pendingDiscard = nil } }),
+                            titleVisibility: .visible, presenting: pendingDiscard) { scope in
+            Button("确认放弃全部", role: .destructive) {
+                Task { await organizer.discardPendingSuggestions(targets: scope.targets, count: scope.count) }
+            }
+            Button("取消", role: .cancel) { }
+        } message: { _ in Text("范围包含当前参考相册的全部待核对建议。照片和相册会保留。") }
     }
 }
 

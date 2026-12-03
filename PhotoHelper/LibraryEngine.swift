@@ -101,6 +101,11 @@ actor LibraryEngine {
         try localIndex().discardArchiveRun(id)
     }
 
+    func discardPending(expectedCount: Int) throws {
+        try checkAccess()
+        try localIndex().discardPending(expectedCount: expectedCount)
+    }
+
     func discardSuggestions(_ items: [Suggestion]) throws {
         try checkAccess()
         try localIndex().discardSuggestions(items)
@@ -144,9 +149,11 @@ actor LibraryEngine {
             let shared = album.assetCollectionSubtype == .albumCloudShared
             let useAsReference = targets.contains(album.localIdentifier) && (shared || album.canPerform(.addContent))
             let assets = PHAsset.fetchAssets(in: album, options: mediaOptions(shared: shared))
-            assets.enumerateObjects { asset, _, _ in
+            assets.enumerateObjects { asset, _, stop in
+                if Task.isCancelled { stop.pointee = true; return }
                 if !shared || !asset.sourceType.contains(.typeCloudShared) { filed.insert(asset.localIdentifier) }
             }
+            try Task.checkCancellation()
             if useAsReference { referenceInputs.append((album, assets, Self.sampleIndices(count: assets.count))) }
         }
         guard referenceInputs.count == targets.count else { throw LibraryProblem.missingReferences }

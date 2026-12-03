@@ -123,6 +123,14 @@ final class ReviewIndex {
         }
     }
 
+    func discardPending(expectedCount: Int) throws {
+        try transaction {
+            guard expectedCount > 0, try activeArchiveRun() == nil else { throw LibraryProblem.changed }
+            try execute("DELETE FROM entries WHERE reviewed = 0")
+            guard sqlite3_changes(db) == expectedCount else { throw LibraryProblem.changed }
+        }
+    }
+
     private func clearArchiveRun() throws {
         try execute("DELETE FROM archive_baseline")
         try execute("DELETE FROM archive_run")
