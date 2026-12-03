@@ -155,14 +155,16 @@ final class PhotosIntegrationTests: XCTestCase {
         for await update in updates.stream {
             switch update.phase {
             case .references:
-                sawReference = sawReference || update.reel.photos.contains { $0.id == referenceID }
+                sawReference = sawReference || update.reel.ids.contains(referenceID)
             case let .finding(checked):
                 XCTAssertLessThanOrEqual(checked, update.total)
                 sawInventory = true
             case let .matching(total):
                 let analyzed = update.examined - (update.total - total)
                 XCTAssertTrue((0...total).contains(analyzed))
-                for photo in update.reel.photos {
+                XCTAssertEqual(update.reel.ids.count, total)
+                XCTAssertEqual(update.reel.processed, analyzed)
+                for photo in update.reel.ids.indices.map({ update.reel.photo(at: $0) }) {
                     XCTAssertNotEqual(photo.id, referenceID)
                     if let destination = photo.suggestedAlbumID {
                         XCTAssertEqual(destination, albumID)
