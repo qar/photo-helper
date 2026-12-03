@@ -120,17 +120,21 @@ struct LibraryView: View {
                         Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(organizer.isScanning || organizer.loading)
-                if let status = organizer.statusText { scanStatus(status) }
+                if let progress = organizer.progress, organizer.isScanning || organizer.scanPaused {
+                    ArchiveScanView(progress: progress, albums: organizer.chosenAlbums,
+                                    cloud: organizer.allowCloud, paused: organizer.scanPaused)
+                } else if let status = organizer.statusText { scanStatus(status) }
                 let action = Button {
                     if organizer.isScanning { organizer.pause() }
                     else if access.requireAccess() { organizer.start() }
                 } label: {
-                    Label(organizer.isScanning ? "暂停分析" : "分析未归档项目",
+                    Label(organizer.isScanning ? "暂停分析" : (organizer.scanPaused ? "继续分析" : "分析未归档项目"),
                           systemImage: organizer.isScanning ? "pause" : "sparkle.magnifyingglass")
                         .frame(maxWidth: .infinity)
                 }
                 .controlSize(.large)
-                .disabled(organizer.loading || organizer.approval.isWriting || organizer.duplicates.deleting)
+                .disabled(organizer.loading || organizer.approval.isWriting || organizer.duplicates.deleting ||
+                          (organizer.isScanning && organizer.scanPaused))
                 if organizer.isScanning || pendingAlbums.isEmpty { action.buttonStyle(.borderedProminent) }
                 else { action.buttonStyle(.bordered) }
             }
@@ -145,7 +149,6 @@ struct LibraryView: View {
     @ViewBuilder private func scanStatus(_ status: String) -> some View {
         if let p = organizer.progress, p.total > 0 {
             VStack(alignment: .leading, spacing: 6) {
-                if organizer.isScanning { ProgressView(value: Double(p.examined), total: Double(p.total)) }
                 let summary = Text("\(status) · \(p.examined) / \(p.total) 项").monospacedDigit()
                 if p.deferred > 0 || p.weakMatches > 0 {
                     DisclosureGroup {

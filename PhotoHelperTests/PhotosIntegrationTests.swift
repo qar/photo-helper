@@ -147,7 +147,29 @@ final class PhotosIntegrationTests: XCTestCase {
             let assets = PHAsset.fetchAssets(in: collection, options: nil)
             return Set((0..<assets.count).map { assets.object(at: $0).localIdentifier })
         }
-        try await engine.scan(targets: targets, allowCloud: false) { _ in }
+        let updates = AsyncStream<ScanProgress>.makeStream()
+        try await engine.scan(targets: targets, allowCloud: false) { updates.continuation.yield($0) }
+        updates.continuation.finish()
+        var sawReference = false, sawInventory = false, sawComparison = false
+        for await update in updates.stream {
+            switch update.phase {
+            case let .references(_, id):
+                sawReference = sawReference || id == referenceID
+            case let .finding(checked):
+                XCTAssertLessThanOrEqual(checked, update.total)
+                sawInventory = true
+            case let .matching(total, preview):
+                let analyzed = update.examined - (update.total - total)
+                XCTAssertTrue((0...total).contains(analyzed))
+                if let preview, let sourceID = preview.referenceID {
+                    XCTAssertEqual(sourceID, referenceID)
+                    XCTAssertNotEqual(preview.assetID, referenceID)
+                    if let suggested = preview.suggestedAlbumID { XCTAssertEqual(suggested, albumID) }
+                    sawComparison = true
+                }
+            }
+        }
+        XCTAssertTrue(sawReference && sawInventory && sawComparison)
         XCTAssertEqual(members(), [referenceID])
         let suggestions = try await engine.suggestions(for: albumID, targets: targets)
         var selection = ReviewSelection()
