@@ -276,6 +276,45 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertEqual(reel.photo(at: 3).suggestedAlbumID, "dinner")
     }
 
+    func testReelHoldsMatchesWhileAnalysisContinuesInOrder() {
+        var reel = ArchivePhotoReel(ids: ["plain", "first hit", "plain 2", "second hit", "plain 3"])
+        var playback = ArchiveReelPlayback()
+        let start = ContinuousClock.now
+        reel.record()
+        reel.record(suggestedAlbumID: "lunch")
+        reel.record()
+        playback.advance(in: reel, at: start)
+        XCTAssertEqual(playback.position, 1)
+        reel.record(suggestedAlbumID: "lunch")
+        reel.record()
+        playback.advance(in: reel, at: start.advanced(by: .milliseconds(1_799)))
+        XCTAssertEqual(reel.processed, 5)
+        XCTAssertEqual(playback.position, 1)
+        playback.advance(in: reel, at: start.advanced(by: .milliseconds(1_800)))
+        XCTAssertEqual(playback.position, 3)
+        playback.advance(in: reel, at: start.advanced(by: .milliseconds(3_600)))
+        XCTAssertEqual(playback.position, 4)
+        XCTAssertNil(playback.releaseAt)
+    }
+
+    func testReelKeepsARecommendationVisibleWhenPlaybackStops() {
+        let now = ContinuousClock.now
+        var reel = ArchivePhotoReel(ids: ["first", "second", "last"])
+        var playback = ArchiveReelPlayback()
+        reel.record(suggestedAlbumID: "a")
+        playback.advance(in: reel, at: now)
+        reel.record(suggestedAlbumID: "b")
+        reel.record()
+        playback.settle(in: reel)
+        XCTAssertEqual(playback.position, 0)
+        XCTAssertNil(playback.releaseAt)
+        // A short scan can also finish before the UI sees a single intermediate report.
+        var late = ArchiveReelPlayback()
+        late.settle(in: reel)
+        XCTAssertEqual(late.position, 1)
+        XCTAssertNil(late.releaseAt)
+    }
+
     func testWeakAndAmbiguousMatchesStayOutOfTheQueue() {
         XCTAssertFalse(LibraryEngine.recommends(best: 0.9, runnerUp: nil))
         XCTAssertFalse(LibraryEngine.recommends(best: 0.37, runnerUp: 0.38))
