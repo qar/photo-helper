@@ -39,6 +39,13 @@ struct LibraryView: View {
             }
         }
         .sheet(isPresented: $access.presentationRequested) { AccessView(access: access) }
+        .alert("临时相册已创建", isPresented: Binding(get: { organizer.approval.createdTemporaryAlbum != nil },
+                                             set: { if !$0 { organizer.approval.createdTemporaryAlbum = nil } }),
+               presenting: organizer.approval.createdTemporaryAlbum) { _ in
+            Button("好", role: .cancel) { organizer.approval.createdTemporaryAlbum = nil }
+        } message: { title in
+            Text("在系统「照片」中打开「\(title)」，全选后点「分享 → 添加到共享相簿」。")
+        }
         .alert("无法完成操作", isPresented: Binding(get: { organizer.problem != nil },
                                                  set: { if !$0 { organizer.problem = nil } })) {
             Button("好") { organizer.problem = nil }

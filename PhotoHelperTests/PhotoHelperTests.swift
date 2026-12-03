@@ -63,29 +63,71 @@ final class PhotoHelperTests: XCTestCase {
     @MainActor func testOnlyExplicitConfirmationOfCurrentPlanCanWrite() async throws {
         let gate = ReviewApproval()
         let target = Spy()
-        gate.present(album: album, items: [])
+        gate.present(.existing(album), items: [])
         XCTAssertNil(gate.preview)
-        gate.present(album: album, items: [sample])
+        gate.present(.existing(album), items: [sample])
         let cancelled = try XCTUnwrap(gate.preview)
         XCTAssertTrue(target.received.isEmpty)
         gate.cancel()
         _ = try await gate.confirm(id: cancelled.id, accessAllowed: true, writer: target)
         XCTAssertTrue(target.received.isEmpty)
-        gate.present(album: album, items: [sample])
+        gate.present(.existing(album), items: [sample])
         let current = try XCTUnwrap(gate.preview)
         _ = try await gate.confirm(id: cancelled.id, accessAllowed: true, writer: target)
         XCTAssertTrue(target.received.isEmpty)
-        _ = try await gate.confirm(id: current.id, accessAllowed: true, writer: target)
+        _ = try await gate.confirm(id: current.id, accessAllowed: true, writer: target, temporaryTitle: "临时名称")
         _ = try await gate.confirm(id: current.id, accessAllowed: true, writer: target)
         XCTAssertEqual(target.received.count, 1)
         XCTAssertEqual(target.received.first?.items, [sample])
-        XCTAssertEqual(target.received.first?.album.id, album.id)
+        XCTAssertEqual(target.received.first?.destination, .existing(album))
+    }
+
+    @MainActor func testTemporaryAlbumUsesConfirmedNameAndSelectionExactlyOnce() async throws {
+        let gate = ReviewApproval()
+        let writer = Spy()
+        let destination = FilingDestination.temporary(title: "待共享 · 示例")
+        gate.present(destination, items: [])
+        XCTAssertNil(gate.preview)
+        gate.present(destination, items: [sample])
+        let cancelled = try XCTUnwrap(gate.preview)
+        gate.cancel()
+        let wroteAfterCancel = try await gate.confirm(id: cancelled.id, accessAllowed: true, writer: writer)
+        XCTAssertFalse(wroteAfterCancel)
+        gate.present(destination, items: [sample])
+        let preview = try XCTUnwrap(gate.preview)
+        XCTAssertEqual(preview.destination, destination)
+        XCTAssertTrue(writer.received.isEmpty)
+        let created = try await gate.confirm(id: preview.id, accessAllowed: true, writer: writer, temporaryTitle: "  本次分享\n")
+        let repeated = try await gate.confirm(id: preview.id, accessAllowed: true, writer: writer)
+        XCTAssertTrue(created)
+        XCTAssertFalse(repeated)
+        XCTAssertEqual(writer.received.map(\.destination), [.temporary(title: "本次分享")])
+        XCTAssertEqual(writer.received.first?.items, [sample])
+    }
+
+    @MainActor func testBlankTemporaryTitleAndExpiredAccessCannotWrite() async throws {
+        let gate = ReviewApproval()
+        let writer = Spy()
+        let destination = FilingDestination.temporary(title: "待共享")
+        gate.present(destination, items: [sample])
+        let blank = try XCTUnwrap(gate.preview)
+        do {
+            let wrote = try await gate.confirm(id: blank.id, accessAllowed: true, writer: writer, temporaryTitle: " \n\t")
+            XCTAssertFalse(wrote)
+        } catch { }
+        gate.present(destination, items: [sample])
+        let expired = try XCTUnwrap(gate.preview)
+        do {
+            _ = try await gate.confirm(id: expired.id, accessAllowed: false, writer: writer)
+            XCTFail("Expired access was accepted")
+        } catch { }
+        XCTAssertTrue(writer.received.isEmpty)
     }
 
     @MainActor func testExpiredAccessRejectsAnAlreadyOpenPreview() async throws {
         let gate = ReviewApproval()
         let target = Spy()
-        gate.present(album: album, items: [sample])
+        gate.present(.existing(album), items: [sample])
         do {
             _ = try await gate.confirm(id: XCTUnwrap(gate.preview).id, accessAllowed: false, writer: target)
             XCTFail("Expired access was accepted")
@@ -96,10 +138,10 @@ final class PhotoHelperTests: XCTestCase {
     @MainActor func testReadOnlySharedReferenceCannotBecomeAFilingDestination() async throws {
         let gate = ReviewApproval()
         let writer = Spy()
-        gate.present(album: album, items: [sample])
+        gate.present(.existing(album), items: [sample])
         let prior = try XCTUnwrap(gate.preview)
         let shared = AlbumInfo(id: "shared", title: "共享", count: 4, coverID: nil, isShared: true, canAddContent: false)
-        gate.present(album: shared, items: [sample])
+        gate.present(.existing(shared), items: [sample])
         XCTAssertNil(gate.preview)
         let wrote = try await gate.confirm(id: prior.id, accessAllowed: true, writer: writer)
         XCTAssertFalse(wrote)
@@ -110,12 +152,12 @@ final class PhotoHelperTests: XCTestCase {
         let gate = ReviewApproval()
         let writer = Spy()
         let shared = AlbumInfo(id: "shared", title: "共享", count: 4, coverID: nil, isShared: true, canAddContent: true)
-        gate.present(album: shared, items: [sample])
+        gate.present(.existing(shared), items: [sample])
         let plan = try XCTUnwrap(gate.preview)
         XCTAssertTrue(writer.received.isEmpty)
         let wrote = try await gate.confirm(id: plan.id, accessAllowed: true, writer: writer)
         XCTAssertTrue(wrote)
-        XCTAssertEqual(writer.received.map(\.album), [shared])
+        XCTAssertEqual(writer.received.map(\.destination), [.existing(shared)])
         XCTAssertEqual(writer.received.first?.items, [sample])
     }
 

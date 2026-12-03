@@ -29,6 +29,7 @@ struct AlbumReview: View {
     @State private var queue = ReviewSelection()
     @State private var limit = 60
     @State private var targetID: String?
+    @State private var temporaryTitle = ""
     @State private var loadRevision = 0
     @State private var message: String?
     @State private var lastSkipped: Set<String> = []
@@ -114,6 +115,9 @@ struct AlbumReview: View {
     private var filingBar: some View {
         VStack(spacing: 6) {
             Menu {
+                Button { previewTemporaryAlbum() } label: {
+                    Label("创建临时相册", systemImage: "rectangle.stack.badge.plus")
+                }
                 Section("普通相册") {
                     ForEach(organizer.filingAlbums.filter { !$0.isShared }) { candidate in
                         Button(candidate.title) { targetID = candidate.id }
@@ -130,35 +134,84 @@ struct AlbumReview: View {
             } label: {
                 Label(destination.map { "目标相册 · " + $0.title } ?? "选择目标相册", systemImage: "rectangle.stack")
                     .font(.subheadline)
-            }.disabled(organizer.approval.isWriting || organizer.albums.isEmpty)
+            }.disabled(organizer.approval.isWriting || organizer.isScanning)
             if targetID == nil, album.isShared, destination == nil {
                 Text("iOS 允许相册助手读取「\(album.title)」，但未开放直接添加照片的权限。")
                     .font(.caption).foregroundStyle(.secondary)
             } else if organizer.filingAlbums.isEmpty {
-                Text("没有可添加照片的相册").font(.caption).foregroundStyle(.secondary)
+                Text("暂无可直接添加项目的相册").font(.caption).foregroundStyle(.secondary)
             }
             Button {
-                guard access.requireAccess(), let destination else { return }
-                organizer.approval.present(album: destination, items: queue.selectedItems)
+                if let destination {
+                    guard access.requireAccess() else { return }
+                    organizer.approval.present(.existing(destination), items: queue.selectedItems)
+                } else { previewTemporaryAlbum() }
             } label: {
                 if organizer.approval.isWriting {
                     ProgressView("正在归档…").frame(maxWidth: .infinity)
+                } else if destination == nil {
+                    Label("创建临时相册", systemImage: "rectangle.stack.badge.plus").frame(maxWidth: .infinity)
                 } else {
                     Text("预览所选 \(queue.selected.count) 项").frame(maxWidth: .infinity)
                 }
-            }.buttonStyle(.borderedProminent).disabled(destination == nil || queue.selected.isEmpty || organizer.isScanning || organizer.approval.isWriting)
+            }.buttonStyle(.borderedProminent).disabled(queue.selected.isEmpty || organizer.isScanning || organizer.approval.isWriting)
         }.padding(.horizontal).padding(.vertical, 8).background(.bar)
     }
 
+    private func previewTemporaryAlbum() {
+        guard access.requireAccess() else { return }
+        let base = "待共享 · " + album.title
+        var name = base
+        var number = 2
+        while albumNameInUse(name) {
+            name = "\(base)（\(number)）"
+            number += 1
+        }
+        temporaryTitle = name
+        organizer.approval.present(.temporary(title: name), items: queue.selectedItems)
+    }
+
+    private func albumNameInUse(_ title: String) -> Bool {
+        organizer.albums.contains { $0.title.localizedCaseInsensitiveCompare(title) == .orderedSame }
+    }
+
     private func filingPreview(_ plan: FilingPlan) -> some View {
-        NavigationStack {
+        let confirmLabel: String
+        let titleConflict: Bool
+        let canConfirm: Bool
+        switch plan.destination {
+        case let .existing(target):
+            confirmLabel = "确认加入「\(target.title)」"
+            titleConflict = false
+            canConfirm = true
+        case .temporary:
+            confirmLabel = "确认创建并加入 \(plan.items.count) 项"
+            let name = temporaryTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            titleConflict = albumNameInUse(name)
+            canConfirm = !name.isEmpty && !titleConflict
+        }
+        return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(plan.album.title).font(.title.bold())
-                    Text(plan.album.isShared
-                         ? "以下 \(plan.items.count) 项将与这个共享相册的参与者共享。"
-                         : "即将把以下 \(plan.items.count) 项加入这个相册。原图会保留在图库中。")
-                        .foregroundStyle(.secondary)
+                    switch plan.destination {
+                    case let .existing(target):
+                        Text(target.title).font(.title.bold())
+                        Text(target.isShared
+                             ? "以下 \(plan.items.count) 项将与这个共享相册的参与者共享。"
+                             : "即将把以下 \(plan.items.count) 项加入这个相册。原图会保留在图库中。")
+                            .foregroundStyle(.secondary)
+                    case .temporary:
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("临时相册名称").font(.headline)
+                            TextField("相册名称", text: $temporaryTitle)
+                                .textFieldStyle(.roundedBorder).submitLabel(.done)
+                            if titleConflict {
+                                Text("已有同名相册，请换个名称。").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        Text("以下 \(plan.items.count) 项将加入系统「照片」中的新普通相册。共享时由你确认发布。")
+                            .foregroundStyle(.secondary)
+                    }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
                         ForEach(plan.items) { item in
                             SquareTile(id: item.id, cloud: organizer.allowCloud)
@@ -178,14 +231,15 @@ struct AlbumReview: View {
                                 organizer.approval.cancel(); access.presentationRequested = true; return
                             }
                             guard try await organizer.approval.confirm(id: plan.id, accessAllowed: true,
-                                                                      writer: SystemAlbumWriter()) else { return }
+                                                                      writer: SystemAlbumWriter(),
+                                                                      temporaryTitle: temporaryTitle) else { return }
                             queue.selected.removeAll()
                             await organizer.didFile(plan.items)
                             loadRevision += 1
                         } catch { message = error.localizedDescription }
                     }
-                } label: { Text("确认加入「\(plan.album.title)」").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent).padding().background(.bar)
+                } label: { Text(confirmLabel).frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent).disabled(!canConfirm).padding().background(.bar)
             }
         }
     }
