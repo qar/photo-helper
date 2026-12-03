@@ -145,6 +145,13 @@ final class PhotosIntegrationTests: XCTestCase {
         let (catalog, _, _) = try await engine.catalog()
         let album = try XCTUnwrap(catalog.first { $0.id == albumID })
         let targets: Set<String> = [albumID]
+        let defaults = UserDefaults.standard
+        let previousTargets = defaults.array(forKey: "referenceAlbums")
+        defaults.set([albumID], forKey: "referenceAlbums")
+        defer {
+            if let previousTargets { defaults.set(previousTargets, forKey: "referenceAlbums") }
+            else { defaults.removeObject(forKey: "referenceAlbums") }
+        }
         func members() -> Set<String> {
             let collection = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [albumID], options: nil).firstObject!
             let assets = PHAsset.fetchAssets(in: collection, options: nil)
@@ -175,10 +182,16 @@ final class PhotosIntegrationTests: XCTestCase {
         let tailID = try XCTUnwrap(lastProcessed)
         let reopened = LibraryEngine()
         let paused = try await reopened.archiveState(for: targets)
-        let run = try XCTUnwrap(paused.runID)
+        XCTAssertNotNil(paused.runID)
         let partial = try await reopened.suggestions(for: album.id, targets: targets)
         XCTAssertTrue(partial.contains { $0.id == tailID })
-        try await reopened.discardArchiveRun(run)
+        let organizer = Organizer()
+        await organizer.refresh()
+        XCTAssertTrue(organizer.scanPaused)
+        await organizer.discardCurrentScan()
+        XCTAssertFalse(organizer.scanPaused)
+        XCTAssertFalse(organizer.isScanning)
+        XCTAssertNil(organizer.progress)
         let discarded = try await reopened.archiveState(for: targets)
         XCTAssertNil(discarded.runID)
         let remaining = try await reopened.suggestions(for: album.id, targets: targets)
@@ -215,6 +228,18 @@ final class PhotosIntegrationTests: XCTestCase {
         XCTAssertTrue(sawReference && sawInventory)
         XCTAssertEqual(members(), [referenceID])
         let suggestions = try await engine.suggestions(for: albumID, targets: targets)
+        await organizer.refresh()
+        organizer.start()
+        XCTAssertTrue(organizer.isScanning)
+        await organizer.discardCurrentScan()
+        XCTAssertFalse(organizer.isScanning)
+        XCTAssertFalse(organizer.scanPaused)
+        XCTAssertNil(organizer.progress)
+        let afterStop = try await reopened.archiveState(for: targets)
+        XCTAssertNil(afterStop.runID)
+        let preserved = try await reopened.suggestions(for: albumID, targets: targets)
+        XCTAssertEqual(preserved, suggestions)
+        XCTAssertEqual(members(), [referenceID])
         let summaries = try await engine.pendingAlbums(for: targets)
         XCTAssertEqual(summaries[albumID]?.previewID, suggestions.first?.id)
         XCTAssertNotEqual(summaries[albumID]?.previewID, referenceID)

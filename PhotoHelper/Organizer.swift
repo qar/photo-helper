@@ -125,22 +125,43 @@ final class Organizer {
         scanPaused = state.runID != nil
     }
 
-    func discardPausedScan() async {
-        guard scanPaused, !isDiscarding, !approval.isWriting else { return }
+    func discardCurrentScan() async {
+        guard isScanning || scanPaused, !isDiscarding, !approval.isWriting else { return }
         isDiscarding = true
         defer { isDiscarding = false }
-        // A cancellation may still be flushing the last partial batch.
-        if let scanTask { await scanTask.value }
+        if let scanTask {
+            pause()
+            // Wait for the final partial batch before rolling back this run.
+            await scanTask.value
+        }
         guard let id = pausedRunID, authorization == .authorized else { return }
         approval.cancel()
         do {
             try await engine.discardArchiveRun(id)
-            let snapshot = try await engine.archiveState(for: targets)
-            guard authorization == .authorized else { return }
-            applyArchiveState(snapshot)
-            progress = nil
-            statusText = "已放弃本轮建议"
+            try await finishDiscard(message: "已放弃本次分析")
         } catch { problem = error.localizedDescription }
+    }
+
+    func discardPendingSuggestions(targets expectedTargets: Set<String>, count: Int) async {
+        guard targets == expectedTargets, !isScanning, !scanPaused, !isDiscarding, !approval.isWriting,
+              authorization == .authorized else { return }
+        isDiscarding = true
+        defer { isDiscarding = false }
+        approval.cancel()
+        do {
+            try await engine.discardPending(expectedCount: count)
+            try await finishDiscard(message: "已放弃待核对建议")
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    private func finishDiscard(message: String) async throws {
+        let snapshot = try await engine.archiveState(for: targets)
+        guard authorization == .authorized else { return }
+        applyArchiveState(snapshot)
+        progress = nil
+        statusText = message
     }
 
     func didFile(_ items: [Suggestion]) async {

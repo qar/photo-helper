@@ -411,6 +411,31 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertEqual(Set(try store.suggestions(in: "A")), [selected.item, changed.item])
     }
 
+    func testDiscardPendingRequiresTheConfirmedCountAndAnIdleIndex() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = try ReviewIndex(url: url)
+        try store.useScope("A+B")
+        try store.save([archiveRecord("first"), archiveRecord("second", album: "B"),
+                        archiveRecord("skipped"), archiveRecord("weak", weak: true)])
+        try store.setSkipped(["skipped"], skipped: true)
+        let original = try store.versions()
+        XCTAssertThrowsError(try store.discardPending(expectedCount: 1))
+        XCTAssertEqual(try store.versions(), original)
+        let run = try store.beginArchiveRun()
+        XCTAssertThrowsError(try store.discardPending(expectedCount: 2))
+        XCTAssertEqual(try store.activeArchiveRun(), run)
+        XCTAssertEqual(try store.versions(), original)
+        try store.finishArchiveRun(run)
+
+        try store.discardPending(expectedCount: 2)
+        XCTAssertTrue(try store.pendingAlbums().isEmpty)
+        XCTAssertEqual(try store.versions(), ["skipped": 1, "weak": 1])
+        XCTAssertEqual(try store.weakMatchCount(), 1)
+        try store.setSkipped(["skipped"], skipped: false)
+        XCTAssertEqual(try store.suggestions(in: "A").map(\.id), ["skipped"])
+    }
+
     func testExamplesAreBoundedAndSpanTheAlbum() {
         XCTAssertEqual(LibraryEngine.sampleIndices(count: 0), [])
         XCTAssertEqual(LibraryEngine.sampleIndices(count: 1), [0])
