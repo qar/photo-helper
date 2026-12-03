@@ -105,12 +105,13 @@ struct DuplicateGroup: Identifiable {
 }
 
 enum DuplicateMatcher {
-    static func groups(_ samples: [DuplicateSample]) -> [[DuplicateSample]] {
+    static func groups(_ samples: [DuplicateSample],
+                       report: (Int, DuplicateSample) async -> Void = { _, _ in }) async -> [[DuplicateSample]] {
         let ranked = samples.sorted { $0.photo.preferred(to: $1.photo) }
         var buckets: [Int: [Int]] = [:]
         var anchors: [DuplicateSample] = []
         var matches: [Int: [DuplicateSample]] = [:]
-        for sample in ranked {
+        for (offset, sample) in ranked.enumerated() {
             let visual = sample.visual
             let tone = visual.tone / 16
             var seen: Set<Int> = []
@@ -138,6 +139,10 @@ enum DuplicateMatcher {
                 for band in 0..<6 {
                     buckets[visual.bandKey(band, toneBucket: tone), default: []].append(index)
                 }
+            }
+            let processed = offset + 1
+            if processed.isMultiple(of: 64) || processed == ranked.count {
+                await report(processed, sample)
             }
         }
         // Every member matches its keeper directly. Similarity does not propagate through a chain.
