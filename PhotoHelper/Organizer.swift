@@ -14,6 +14,7 @@ final class Organizer {
     private(set) var progress: ScanProgress?
     private(set) var counts: [String: Int] = [:]
     private(set) var isScanning = false
+    private(set) var scanPaused = false
     private(set) var loading = false
     var statusText: String?
     var problem: String?
@@ -68,7 +69,7 @@ final class Organizer {
         approval.cancel()
         targets = ids
         UserDefaults.standard.set(ids.sorted(), forKey: "referenceAlbums")
-        counts = [:]; progress = nil; statusText = nil
+        counts = [:]; progress = nil; statusText = nil; scanPaused = false
         await refresh()
     }
 
@@ -76,8 +77,9 @@ final class Organizer {
         guard scanTask == nil, !approval.isWriting, !duplicates.deleting, !targets.isEmpty, authorization == .authorized else { return }
         let selected = targets
         let cloud = allowCloud
-        progress = nil
-        statusText = "正在读取参考相册…"
+        progress = ScanProgress()
+        scanPaused = false
+        statusText = nil
         isScanning = true
         scanTask = Task {
             defer { isScanning = false; scanTask = nil }
@@ -85,10 +87,13 @@ final class Organizer {
                 try await engine.scan(targets: selected, allowCloud: cloud) { [weak self] update in
                     await self?.receive(update)
                 }
-                statusText = "本轮分析完成"
+                scanPaused = false
+                if case .matching(total: 0, sample: _) = progress?.phase {
+                    statusText = "本轮没有需要重新分析的项目"
+                } else { statusText = "本轮分析完成" }
             } catch is CancellationError {
-                statusText = "已暂停 · 可从上次进度继续"
-            } catch { problem = error.localizedDescription; statusText = nil }
+                scanPaused = authorization == .authorized && progress != nil
+            } catch { scanPaused = false; problem = error.localizedDescription; statusText = nil }
             if authorization == .authorized {
                 do { counts = try await engine.counts(for: targets) }
                 catch { problem = error.localizedDescription }
@@ -99,11 +104,14 @@ final class Organizer {
     private func receive(_ update: ScanProgress) {
         guard authorization == .authorized else { return }
         progress = update
-        counts = update.pending
-        statusText = "正在分析图库"
+        if case .matching = update.phase { counts = update.pending }
     }
 
-    func pause() { scanTask?.cancel() }
+    func pause() {
+        guard let scanTask else { return }
+        scanPaused = true
+        scanTask.cancel()
+    }
 
     func didFile(_ items: [Suggestion]) async {
         do { try await engine.complete(Set(items.map(\.id)), targets: targets) }

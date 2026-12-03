@@ -5,12 +5,31 @@ import Photos
 import UIKit
 import Vision
 
+struct ArchiveScanSample {
+    let assetID: String
+    var referenceID: String?
+    var suggestedAlbumID: String?
+}
+
+enum ArchiveScanPhase {
+    case references(album: String?, sampleID: String?)
+    case finding(checked: Int)
+    case matching(total: Int, sample: ArchiveScanSample?)
+}
+
 struct ScanProgress {
+    var phase = ArchiveScanPhase.references(album: nil, sampleID: nil)
     var total = 0
     var examined = 0
     var deferred = 0
     var weakMatches = 0
     var pending: [String: Int] = [:]
+}
+
+private struct AlbumReference {
+    let albumID: String
+    let assetID: String
+    let feature: VNFeaturePrintObservation
 }
 
 actor LibraryEngine {
@@ -61,8 +80,12 @@ actor LibraryEngine {
         try checkAccess()
         let store = try store(for: targets)
         var filed: Set<String> = []
-        var examples: [(String, VNFeaturePrintObservation)] = []
+        var examples: [AlbumReference] = []
         var referenceKeys: [String] = []
+        var progress = ScanProgress()
+        let clock = ContinuousClock()
+        let displayInterval = Duration.milliseconds(750)
+        var nextUpdate = clock.now
         for album in albumCollections() {
             try Task.checkCancellation()
             let shared = album.assetCollectionSubtype == .albumCloudShared
@@ -74,8 +97,14 @@ actor LibraryEngine {
                 for n in Self.sampleIndices(count: assets.count) {
                     try Task.checkCancellation()
                     let source = assets.object(at: n)
+                    if clock.now >= nextUpdate {
+                        progress.phase = .references(album: album.localizedTitle, sampleID: source.localIdentifier)
+                        await report(progress)
+                        nextUpdate = clock.now.advanced(by: displayInterval)
+                    }
                     if let feature = await feature(of: source, cloud: allowCloud) {
-                        examples.append((album.localIdentifier, feature))
+                        examples.append(AlbumReference(albumID: album.localIdentifier,
+                                                       assetID: source.localIdentifier, feature: feature))
                         referenceKeys.append("\(album.localIdentifier)|\(source.localIdentifier)|\(source.indexVersion.bitPattern)")
                     }
                 }
@@ -87,12 +116,22 @@ actor LibraryEngine {
         guard !examples.isEmpty else { throw LibraryProblem.noReferences }
 
         let assets = PHAsset.fetchAssets(with: mediaOptions())
+        progress.total = assets.count
+        progress.phase = .finding(checked: 0)
+        await report(progress)
+        nextUpdate = clock.now.advanced(by: displayInterval)
         let versions = try store.versions()
         var obsolete = Set(versions.keys)
-        var progress = ScanProgress(total: assets.count)
         var pending = IndexSet()
         for i in 0..<assets.count {
-            if i.isMultiple(of: 200) { try Task.checkCancellation() }
+            if i.isMultiple(of: 200) {
+                try Task.checkCancellation()
+                if clock.now >= nextUpdate {
+                    progress.phase = .finding(checked: i)
+                    await report(progress)
+                    nextUpdate = clock.now.advanced(by: displayInterval)
+                }
+            }
             autoreleasepool {
                 let asset = assets.object(at: i)
                 let id = asset.localIdentifier
@@ -105,6 +144,9 @@ actor LibraryEngine {
         progress.examined = assets.count - pending.count
         progress.pending = try store.counts()
         progress.weakMatches = try store.weakMatchCount()
+        let first = pending.first
+        let initialSample = first.map { ArchiveScanSample(assetID: assets.object(at: $0).localIdentifier) }
+        progress.phase = .matching(total: pending.count, sample: initialSample)
         await report(progress)
         var batch: [ScanRecord] = []
         do {
@@ -115,19 +157,26 @@ actor LibraryEngine {
                 let vector = await feature(of: asset, cloud: allowCloud)
                 try Task.checkCancellation()
                 progress.examined += 1
+                var sample = ArchiveScanSample(assetID: asset.localIdentifier)
                 if let vector, let match = nearest(vector, in: examples) {
-                    let item = Suggestion(id: asset.localIdentifier, version: asset.indexVersion, albumID: match.id,
+                    sample.referenceID = match.reference.assetID
+                    if match.recommend { sample.suggestedAlbumID = match.reference.albumID }
+                    let item = Suggestion(id: asset.localIdentifier, version: asset.indexVersion, albumID: match.reference.albumID,
                                           distance: Double(match.distance),
                                           date: (asset.creationDate ?? .distantPast).timeIntervalSince1970)
                     batch.append(ScanRecord(item: item, reviewed: !match.recommend))
                     if !match.recommend { progress.weakMatches += 1 }
                 } else { progress.deferred += 1 }
+                progress.phase = .matching(total: pending.count, sample: sample)
                 if batch.count >= 24 || progress.examined.isMultiple(of: 200) {
                     try store.save(batch)
                     batch.removeAll(keepingCapacity: true)
                     progress.pending = try store.counts()
-                    await report(progress)
                     await Task.yield()
+                }
+                if i == first || clock.now >= nextUpdate {
+                    await report(progress)
+                    nextUpdate = clock.now.advanced(by: displayInterval)
                 }
             }
             try store.save(batch)
@@ -135,6 +184,10 @@ actor LibraryEngine {
             await report(progress)
         } catch {
             try store.save(batch)
+            if error is CancellationError {
+                progress.pending = try store.counts()
+                await report(progress)
+            }
             throw error
         }
     }
@@ -146,16 +199,19 @@ actor LibraryEngine {
     }
 
     private func nearest(_ query: VNFeaturePrintObservation,
-                         in examples: [(String, VNFeaturePrintObservation)]) -> (id: String, distance: Float, recommend: Bool)? {
-        var closest: [String: Float] = [:]
-        for (id, reference) in examples {
+                         in examples: [AlbumReference]) -> (reference: AlbumReference, distance: Float, recommend: Bool)? {
+        var closest: [String: (reference: AlbumReference, distance: Float)] = [:]
+        for reference in examples {
             var distance: Float = 0
-            guard (try? query.computeDistance(&distance, to: reference)) != nil else { continue }
-            closest[id] = min(closest[id] ?? .infinity, distance)
+            guard (try? query.computeDistance(&distance, to: reference.feature)) != nil else { continue }
+            if let previous = closest[reference.albumID], previous.distance <= distance { continue }
+            closest[reference.albumID] = (reference, distance)
         }
-        let ranked = closest.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value < $1.value }
+        let ranked = closest.values.sorted {
+            $0.distance == $1.distance ? $0.reference.albumID < $1.reference.albumID : $0.distance < $1.distance
+        }
         guard let best = ranked.first else { return nil }
-        return (best.key, best.value, Self.recommends(best: best.value, runnerUp: ranked.dropFirst().first?.value))
+        return (best.reference, best.distance, Self.recommends(best: best.distance, runnerUp: ranked.dropFirst().first?.distance))
     }
 
     static func recommends(best: Float, runnerUp: Float?) -> Bool {
