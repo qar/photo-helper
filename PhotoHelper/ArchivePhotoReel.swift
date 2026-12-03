@@ -1,29 +1,30 @@
+import Foundation
+
 struct ArchiveReelPhoto: Identifiable, Equatable {
     let id: String
-    var suggestedAlbumID: String?
+    let suggestedAlbumID: String?
 }
 
 struct ArchivePhotoReel {
-    private var history: [ArchiveReelPhoto] = []
-    private var upcoming: [ArchiveReelPhoto] = []
-    private var next: ArchiveReelPhoto?
+    let id = UUID()
+    let ids: [String]
+    private(set) var processed = 0
+    private var matches: [Int: String] = [:]
 
-    var photos: [ArchiveReelPhoto] { history + upcoming }
-    var focus: ArchiveReelPhoto? { history.last ?? upcoming.first }
-
-    mutating func observe(_ photo: ArchiveReelPhoto) {
-        // Keep a recommendation visible even when many items finish between frames.
-        if photo.suggestedAlbumID != nil || next?.suggestedAlbumID == nil { next = photo }
+    init(ids: [String] = []) {
+        self.ids = ids
     }
 
-    mutating func advance(upcomingIDs: [String]) {
-        if let next {
-            history.removeAll { $0.id == next.id }
-            history.append(next)
-            if history.count > 3 { history.removeFirst() }
-            self.next = nil
-        }
-        var visible = Set(history.map(\.id))
-        upcoming = upcomingIDs.prefix(3).filter { visible.insert($0).inserted }.map { ArchiveReelPhoto(id: $0) }
+    var focusIndex: Int? { ids.isEmpty ? nil : max(0, processed - 1) }
+    var focus: ArchiveReelPhoto? { focusIndex.map { photo(at: $0) } }
+
+    func photo(at index: Int) -> ArchiveReelPhoto {
+        ArchiveReelPhoto(id: ids[index], suggestedAlbumID: matches[index])
+    }
+
+    mutating func record(suggestedAlbumID: String? = nil) {
+        guard processed < ids.count else { return }
+        if let suggestedAlbumID { matches[processed] = suggestedAlbumID }
+        processed += 1
     }
 }

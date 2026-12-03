@@ -240,24 +240,27 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertEqual(indices.last, 43_999)
     }
 
-    func testReelKeepsTheRecommendationOnItsPhotoBetweenUpdates() {
-        var reel = ArchivePhotoReel()
-        reel.advance(upcomingIDs: ["first", "hit", "miss"])
+    func testReelKeepsEveryPhotoInOrderAcrossAnAnalysisBurst() {
+        let ids = ["first", "hit", "miss", "next"] + (0..<1_000).map(String.init)
+        var reel = ArchivePhotoReel(ids: ids)
         XCTAssertEqual(reel.focus?.id, "first")
-        XCTAssertTrue(reel.photos.allSatisfy { $0.suggestedAlbumID == nil })
-        reel.observe(ArchiveReelPhoto(id: "first"))
-        reel.observe(ArchiveReelPhoto(id: "hit", suggestedAlbumID: "lunch"))
-        reel.observe(ArchiveReelPhoto(id: "miss"))
-        reel.advance(upcomingIDs: ["next"])
-        XCTAssertEqual(reel.focus, ArchiveReelPhoto(id: "hit", suggestedAlbumID: "lunch"))
-        reel.observe(ArchiveReelPhoto(id: "next"))
-        reel.advance(upcomingIDs: [])
-        XCTAssertEqual(reel.photos.map(\.suggestedAlbumID), ["lunch", nil])
-        for id in 0..<100 {
-            reel.observe(ArchiveReelPhoto(id: String(id)))
-            reel.advance(upcomingIDs: [String(id), "ahead", "ahead"])
+        reel.record()
+        reel.record(suggestedAlbumID: "lunch")
+        reel.record()
+        XCTAssertEqual(reel.focus?.id, "miss")
+        XCTAssertEqual(reel.photo(at: 1), ArchiveReelPhoto(id: "hit", suggestedAlbumID: "lunch"))
+        let snapshot = reel
+        for position in 3..<ids.count {
+            reel.record(suggestedAlbumID: position == 3 ? "dinner" : nil)
         }
-        XCTAssertEqual(reel.photos.map(\.id), ["97", "98", "99", "ahead"])
+        XCTAssertEqual(snapshot.processed, 3)
+        XCTAssertNil(snapshot.photo(at: 3).suggestedAlbumID)
+        XCTAssertEqual(reel.ids.indices.map { reel.photo(at: $0).id }, ids)
+        XCTAssertEqual(reel.processed, ids.count)
+        XCTAssertEqual(reel.focus?.id, ids.last)
+        XCTAssertEqual(reel.photo(at: 1).suggestedAlbumID, "lunch")
+        XCTAssertNil(reel.photo(at: 2).suggestedAlbumID)
+        XCTAssertEqual(reel.photo(at: 3).suggestedAlbumID, "dinner")
     }
 
     func testWeakAndAmbiguousMatchesStayOutOfTheQueue() {

@@ -121,7 +121,7 @@ struct LibraryView: View {
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(organizer.isScanning || organizer.loading)
                 if let progress = organizer.progress, organizer.isScanning || organizer.scanPaused ||
-                    (organizer.statusText != nil && !progress.reel.photos.isEmpty) {
+                    (organizer.statusText != nil && !progress.reel.ids.isEmpty) {
                     ArchiveScanView(progress: progress, albums: organizer.chosenAlbums,
                                     cloud: organizer.allowCloud, paused: organizer.scanPaused,
                                     finished: !organizer.isScanning && !organizer.scanPaused)
