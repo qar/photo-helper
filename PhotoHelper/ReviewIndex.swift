@@ -43,6 +43,9 @@ final class ReviewIndex {
                 )
                 """)
             try execute("CREATE INDEX IF NOT EXISTS relevance_queue ON entries(reviewed, album, distance, date DESC, id)")
+            try execute("CREATE TABLE IF NOT EXISTS archive_run (id TEXT PRIMARY KEY, previous_model TEXT)")
+            try execute("CREATE TABLE IF NOT EXISTS archive_baseline AS SELECT * FROM entries WHERE 0")
+            try execute("CREATE UNIQUE INDEX IF NOT EXISTS archive_baseline_id ON archive_baseline(id)")
             try execute("""
                 CREATE TABLE IF NOT EXISTS duplicate_print_v1 (
                     id TEXT PRIMARY KEY, version REAL NOT NULL, hash INTEGER NOT NULL,
@@ -67,6 +70,7 @@ final class ReviewIndex {
         guard current != scope else { return }
         try transaction {
             let policyUpgrade = current.map(previousPolicyScopes.contains) ?? false
+            try clearArchiveRun()
             try execute(policyUpgrade ? "DELETE FROM entries WHERE reviewed != 2" : "DELETE FROM entries")
             try execute("DELETE FROM scope")
             try execute("DELETE FROM reference_model")
@@ -75,6 +79,53 @@ final class ReviewIndex {
                 try finish(stmt)
             }
         }
+    }
+
+    func activeArchiveRun() throws -> String? {
+        try statement("SELECT id FROM archive_run") { stmt in
+            switch sqlite3_step(stmt) {
+            case SQLITE_ROW: return string(stmt, 0)
+            case SQLITE_DONE: return nil
+            default: throw error()
+            }
+        }
+    }
+
+    func beginArchiveRun() throws -> String {
+        try transaction {
+            if let current = try activeArchiveRun() { return current }
+            let id = UUID().uuidString
+            try statement("INSERT INTO archive_run VALUES (?, (SELECT value FROM reference_model))") { stmt in
+                bind(id, to: stmt, at: 1)
+                try finish(stmt)
+            }
+            // The reference model can change on resume. Keep the previous decisions with their model.
+            try execute("INSERT INTO archive_baseline SELECT * FROM entries")
+            return id
+        }
+    }
+
+    func finishArchiveRun(_ id: String) throws {
+        try transaction {
+            guard try activeArchiveRun() == id else { return }
+            try clearArchiveRun()
+        }
+    }
+
+    func discardArchiveRun(_ id: String) throws {
+        try transaction {
+            guard try activeArchiveRun() == id else { return }
+            try execute("DELETE FROM entries WHERE reviewed != 2")
+            try execute("INSERT OR IGNORE INTO entries SELECT * FROM archive_baseline")
+            try execute("DELETE FROM reference_model")
+            try execute("INSERT INTO reference_model SELECT previous_model FROM archive_run WHERE previous_model IS NOT NULL")
+            try clearArchiveRun()
+        }
+    }
+
+    private func clearArchiveRun() throws {
+        try execute("DELETE FROM archive_baseline")
+        try execute("DELETE FROM archive_run")
     }
 
     func useReferences(_ fingerprint: String) throws {
@@ -101,7 +152,18 @@ final class ReviewIndex {
     }
 
     func versions() throws -> [String: Double] {
-        try statement("SELECT id, version FROM entries") { stmt in
+        try readVersions("SELECT id, version FROM entries")
+    }
+
+    func baselineOnlyVersions() throws -> [String: Double] {
+        try readVersions("""
+            SELECT b.id, b.version FROM archive_baseline b
+            WHERE NOT EXISTS (SELECT 1 FROM entries e WHERE e.id = b.id)
+            """)
+    }
+
+    private func readVersions(_ query: String) throws -> [String: Double] {
+        try statement(query) { stmt in
             var values: [String: Double] = [:]
             try rows(stmt) { values[string(stmt, 0)] = sqlite3_column_double(stmt, 1) }
             return values
@@ -130,12 +192,34 @@ final class ReviewIndex {
     func remove(_ ids: Set<String>) throws {
         guard !ids.isEmpty else { return }
         try transaction {
-            try statement("DELETE FROM entries WHERE id = ?") { stmt in
-                for id in ids {
-                    bind(id, to: stmt, at: 1)
+            try deleteRows("DELETE FROM entries WHERE id = ?", ids: ids)
+            try deleteRows("DELETE FROM archive_baseline WHERE id = ?", ids: ids)
+        }
+    }
+
+    func discardSuggestions(_ items: [Suggestion]) throws {
+        guard !items.isEmpty else { return }
+        try transaction {
+            try statement("DELETE FROM entries WHERE id = ? AND version = ? AND album = ? AND reviewed = 0") { stmt in
+                for item in items {
+                    bind(item.id, to: stmt, at: 1)
+                    sqlite3_bind_double(stmt, 2, item.version)
+                    bind(item.albumID, to: stmt, at: 3)
                     try finish(stmt)
+                    guard sqlite3_changes(db) == 1 else { throw LibraryProblem.changed }
                     sqlite3_reset(stmt)
                 }
+            }
+            try deleteRows("DELETE FROM archive_baseline WHERE id = ?", ids: Set(items.map(\.id)))
+        }
+    }
+
+    private func deleteRows(_ query: String, ids: Set<String>) throws {
+        try statement(query) { stmt in
+            for id in ids {
+                bind(id, to: stmt, at: 1)
+                try finish(stmt)
+                sqlite3_reset(stmt)
             }
         }
     }
@@ -169,6 +253,19 @@ final class ReviewIndex {
                     sqlite3_bind_int(stmt, 3, skipped ? 0 : 2)
                     try finish(stmt)
                     sqlite3_reset(stmt)
+                }
+            }
+            if !skipped {
+                // Undoing a skip from before this run must also survive a later discard.
+                try statement("""
+                    UPDATE archive_baseline SET reviewed = 0 WHERE id = ? AND reviewed = 2
+                    AND EXISTS (SELECT 1 FROM entries WHERE id = archive_baseline.id AND reviewed = 0)
+                    """) { stmt in
+                    for id in ids {
+                        bind(id, to: stmt, at: 1)
+                        try finish(stmt)
+                        sqlite3_reset(stmt)
+                    }
                 }
             }
         }
@@ -232,9 +329,13 @@ final class ReviewIndex {
         }
     }
 
-    private func transaction(_ body: () throws -> Void) throws {
+    private func transaction<T>(_ body: () throws -> T) throws -> T {
         try execute("BEGIN IMMEDIATE")
-        do { try body(); try execute("COMMIT") }
+        do {
+            let result = try body()
+            try execute("COMMIT")
+            return result
+        }
         catch { try? execute("ROLLBACK"); throw error }
     }
 

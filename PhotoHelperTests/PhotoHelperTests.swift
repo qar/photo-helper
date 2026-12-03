@@ -1,4 +1,5 @@
 import Photos
+import SQLite3
 import SwiftUI
 import XCTest
 @testable import PhotoHelper
@@ -242,6 +243,130 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertEqual(try store.counts()["A"], 43_999)
         try store.useScope("B")
         XCTAssertTrue(try store.versions().isEmpty)
+    }
+
+    private func archiveRecord(_ id: String, album: String = "A", weak: Bool = false) -> ScanRecord {
+        ScanRecord(item: Suggestion(id: id, version: 1, albumID: album, distance: 0.3, date: 1), reviewed: weak)
+    }
+
+    func testDiscardAfterRelaunchKeepsLegacyAndCompletedArchiveResults() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            var db: OpaquePointer?
+            XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
+            defer { sqlite3_close(db) }
+            let legacy = """
+                CREATE TABLE scope (value TEXT NOT NULL);
+                INSERT INTO scope VALUES ('A');
+                CREATE TABLE reference_model (value TEXT NOT NULL);
+                INSERT INTO reference_model VALUES ('v1');
+                CREATE TABLE entries (id TEXT PRIMARY KEY, version REAL NOT NULL, album TEXT NOT NULL,
+                                      distance REAL NOT NULL, date REAL NOT NULL, reviewed INTEGER NOT NULL);
+                INSERT INTO entries VALUES ('legacy', 1, 'A', 0.3, 1, 0);
+                """
+            XCTAssertEqual(sqlite3_exec(db, legacy, nil, nil, nil), SQLITE_OK)
+        }
+        let completed: String
+        let paused: String
+        do {
+            let store = try ReviewIndex(url: url)
+            try store.useScope("A")
+            XCTAssertNil(try store.activeArchiveRun())
+            XCTAssertEqual(try store.counts(), ["A": 1])
+            completed = try store.beginArchiveRun()
+            try store.save([archiveRecord("completed"), archiveRecord("old-weak", weak: true)])
+            try store.finishArchiveRun(completed)
+            XCTAssertNil(try store.activeArchiveRun())
+            paused = try store.beginArchiveRun()
+            XCTAssertNotEqual(paused, completed)
+            try store.save([archiveRecord("first-batch"), archiveRecord("new-weak", weak: true)])
+        }
+        let reopened = try ReviewIndex(url: url)
+        try reopened.useScope("A")
+        XCTAssertEqual(try reopened.activeArchiveRun(), paused)
+        XCTAssertEqual(try reopened.beginArchiveRun(), paused)
+        try reopened.discardArchiveRun(completed)
+        XCTAssertEqual(try reopened.activeArchiveRun(), paused)
+        try reopened.save([archiveRecord("resumed-batch")])
+        try reopened.discardArchiveRun(paused)
+        try reopened.discardArchiveRun(paused)
+        XCTAssertNil(try reopened.activeArchiveRun())
+        XCTAssertEqual(try reopened.versions(), ["legacy": 1, "completed": 1, "old-weak": 1])
+        XCTAssertEqual(try reopened.weakMatchCount(), 1)
+        XCTAssertEqual(Set(try reopened.suggestions(in: "A").map(\.id)), ["legacy", "completed"])
+    }
+
+    func testDiscardRestoresPreviousReferenceModelAndHonorsManualReview() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = try ReviewIndex(url: url)
+        try store.useScope("A")
+        try store.useReferences("original")
+        try store.save(["previous", "unskip-old", "filed", "deleted"].map { archiveRecord($0) })
+        try store.setSkipped(["unskip-old"], skipped: true)
+
+        let run = try store.beginArchiveRun()
+        try store.useReferences("updated")
+        // The old reference model's suggestions are hidden while the new model runs.
+        XCTAssertTrue(try store.suggestions(in: "A").isEmpty)
+        try store.save(["previous", "filed", "keep-skipped", "undo-new", "new"].map { archiveRecord($0, album: "B") })
+        try store.setSkipped(["keep-skipped", "undo-new"], skipped: true)
+        try store.setSkipped(["unskip-old", "undo-new"], skipped: false)
+        try store.remove(["filed", "deleted"])
+        try store.discardArchiveRun(run)
+
+        try store.useReferences("original")
+        XCTAssertEqual(Set(try store.suggestions(in: "A").map(\.id)), ["previous", "unskip-old"])
+        XCTAssertTrue(try store.suggestions(in: "B").isEmpty)
+        XCTAssertEqual(try store.versions(), ["previous": 1, "unskip-old": 1, "keep-skipped": 1])
+        try store.setSkipped(["keep-skipped"], skipped: false)
+        XCTAssertEqual(try store.suggestions(in: "B").map(\.id), ["keep-skipped"])
+    }
+
+    func testChangingReferenceAlbumsIsolatesTheNextArchiveRun() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = try ReviewIndex(url: url)
+        try store.useScope("A")
+        let previous = try store.beginArchiveRun()
+        try store.save([archiveRecord("old-target")])
+        try store.useScope("B")
+        XCTAssertNil(try store.activeArchiveRun())
+        let next = try store.beginArchiveRun()
+        try store.save([archiveRecord("new-target", album: "B")])
+        try store.discardArchiveRun(previous)
+        try store.finishArchiveRun(previous)
+        XCTAssertEqual(try store.activeArchiveRun(), next)
+        try store.finishArchiveRun(next)
+        try store.discardArchiveRun(next)
+        XCTAssertNil(try store.activeArchiveRun())
+        XCTAssertEqual(try store.versions(), ["new-target": 1])
+    }
+
+    func testDiscardSelectedSuggestionsRejectsStaleBatchesAndAllowsRescanning() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = try ReviewIndex(url: url)
+        try store.useScope("A")
+        let selected = archiveRecord("selected")
+        let skipped = archiveRecord("skipped")
+        let changed = archiveRecord("changed")
+        let stale = Suggestion(id: changed.item.id, version: 0, albumID: "A", distance: 0.3, date: 1)
+        try store.save([selected, skipped, changed])
+        let run = try store.beginArchiveRun()
+        try store.setSkipped([skipped.item.id], skipped: true)
+        for invalid in [skipped.item, stale] {
+            XCTAssertThrowsError(try store.discardSuggestions([selected.item, invalid]))
+            XCTAssertEqual(Set(try store.suggestions(in: "A")), [selected.item, changed.item])
+        }
+        try store.discardSuggestions([selected.item])
+        XCTAssertEqual(try store.versions(), ["skipped": 1, "changed": 1])
+        try store.discardArchiveRun(run)
+        XCTAssertEqual(try store.suggestions(in: "A"), [changed.item])
+        XCTAssertNil(try store.versions()[selected.item.id])
+        try store.save([selected])
+        XCTAssertEqual(Set(try store.suggestions(in: "A")), [selected.item, changed.item])
     }
 
     func testExamplesAreBoundedAndSpanTheAlbum() {

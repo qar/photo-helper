@@ -5,6 +5,7 @@ struct LibraryView: View {
     @Bindable var organizer: Organizer
     @Bindable var access: AccessStore
     @State private var showTargets = false
+    @State private var confirmDiscard = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openURL) private var openURL
 
@@ -119,12 +120,14 @@ struct LibraryView: View {
                         Text(referenceSummary).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
                         Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
                     }.frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(organizer.isScanning || organizer.loading)
+                }.buttonStyle(.plain).disabled(organizer.isScanning || organizer.loading || organizer.isDiscarding)
                 if let progress = organizer.progress, organizer.isScanning || organizer.scanPaused ||
                     (organizer.statusText != nil && !progress.reel.ids.isEmpty) {
                     ArchiveScanView(progress: progress, albums: organizer.chosenAlbums,
                                     cloud: organizer.allowCloud, paused: organizer.scanPaused,
                                     finished: !organizer.isScanning && !organizer.scanPaused)
+                } else if organizer.scanPaused {
+                    Text("上次分析已暂停").font(.subheadline.weight(.semibold))
                 }
                 if let status = organizer.statusText { scanStatus(status) }
                 let action = Button {
@@ -136,16 +139,29 @@ struct LibraryView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .controlSize(.large)
-                .disabled(organizer.loading || organizer.approval.isWriting || organizer.duplicates.deleting ||
+                .disabled(organizer.loading || organizer.isDiscarding || organizer.approval.isWriting || organizer.duplicates.deleting ||
                           (organizer.isScanning && organizer.scanPaused))
                 if organizer.isScanning || pendingAlbums.isEmpty { action.buttonStyle(.borderedProminent) }
                 else { action.buttonStyle(.bordered) }
+                if organizer.scanPaused && !organizer.isScanning {
+                    Button("放弃本轮建议", role: .destructive) { confirmDiscard = true }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .disabled(organizer.isDiscarding || organizer.approval.isWriting)
+                        .confirmationDialog("放弃这次分析的归档建议？", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                            Button("放弃本轮建议", role: .destructive) { Task { await organizer.discardPausedScan() } }
+                            Button("取消", role: .cancel) { }
+                        } message: {
+                            Text("本轮待核对的建议将撤回。下次分析时可以重新识别这些照片。")
+                        }
+                }
             }
         }
     }
 
     private var referenceSummary: String {
         let chosen = organizer.chosenAlbums
+        let unavailable = organizer.targets.count - chosen.count
+        if unavailable > 0 { return "\(organizer.targets.count) 个相册，\(unavailable) 个暂不可用" }
         return chosen.count == 1 ? chosen[0].title : "\(organizer.targets.count) 个相册"
     }
 
@@ -193,7 +209,7 @@ struct LibraryView: View {
                                 Text("\(organizer.pendingAlbums[album.id]?.count ?? 0) 项").font(.subheadline).foregroundStyle(.secondary)
                                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
                             }.padding(.vertical, 7).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).disabled(organizer.isDiscarding)
                     }
                 }
             }
@@ -206,10 +222,11 @@ struct TargetPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var chosen: Set<String>
     @State private var query = ""
+    @State private var confirmChange = false
 
     init(organizer: Organizer) {
         self.organizer = organizer
-        _chosen = State(initialValue: organizer.targets)
+        _chosen = State(initialValue: Set(organizer.chosenAlbums.map(\.id)))
     }
 
     var body: some View {
@@ -229,10 +246,23 @@ struct TargetPicker: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { Task { await organizer.setTargets(chosen); dismiss() } }
+                    Button("完成") {
+                        if organizer.scanPaused && chosen != organizer.targets { confirmChange = true }
+                        else { applySelection() }
+                    }
+                    .confirmationDialog("更换参考相册？", isPresented: $confirmChange, titleVisibility: .visible) {
+                        Button("更换参考相册", role: .destructive) { applySelection() }
+                        Button("取消", role: .cancel) { }
+                    } message: {
+                        Text("当前分析将结束，现有建议将清空。下次分析会按新选的相册生成建议。")
+                    }
                 }
             }
         }
+    }
+
+    private func applySelection() {
+        Task { await organizer.setTargets(chosen); dismiss() }
     }
 
     @ViewBuilder private func albumSection(_ title: String, albums: [AlbumInfo]) -> some View {

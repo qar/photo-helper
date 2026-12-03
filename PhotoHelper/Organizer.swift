@@ -15,6 +15,7 @@ final class Organizer {
     private(set) var pendingAlbums: [String: PendingAlbumSummary] = [:]
     private(set) var isScanning = false
     private(set) var scanPaused = false
+    private(set) var isDiscarding = false
     private(set) var loading = false
     var statusText: String?
     var problem: String?
@@ -22,6 +23,7 @@ final class Organizer {
         didSet { UserDefaults.standard.set(allowCloud, forKey: "allowCloudThumbnails") }
     }
     @ObservationIgnored private var scanTask: Task<Void, Never>?
+    private var pausedRunID: String?
     private var generation = 0
 
     var chosenAlbums: [AlbumInfo] { albums.filter { targets.contains($0.id) } }
@@ -41,6 +43,8 @@ final class Organizer {
             pause()
             approval.cancel()
             duplicates.clear()
+            pausedRunID = nil
+            scanPaused = false
             albums = []; pendingAlbums = [:]; recent = []; libraryCount = 0; progress = nil; statusText = nil; loading = false
             return
         }
@@ -55,26 +59,25 @@ final class Organizer {
             }
             libraryCount = total
             recent = latest
-            if !isScanning {
-                let available = Set(fresh.map(\.id))
-                targets.formIntersection(available)
-                let snapshot = try await engine.pendingAlbums(for: targets)
-                if generation == current { pendingAlbums = snapshot }
+            if !isScanning, !isDiscarding {
+                let snapshot = try await engine.archiveState(for: targets)
+                if generation == current, !isScanning, !isDiscarding { applyArchiveState(snapshot) }
             }
         } catch { if generation == current { problem = error.localizedDescription } }
     }
 
     func setTargets(_ ids: Set<String>) async {
-        guard !isScanning, !approval.isWriting, ids != targets else { return }
+        guard !isScanning, !isDiscarding, !approval.isWriting, ids != targets else { return }
         approval.cancel()
         targets = ids
         UserDefaults.standard.set(ids.sorted(), forKey: "referenceAlbums")
-        pendingAlbums = [:]; progress = nil; statusText = nil; scanPaused = false
+        pendingAlbums = [:]; progress = nil; statusText = nil; scanPaused = false; pausedRunID = nil
         await refresh()
     }
 
     func start() {
-        guard scanTask == nil, !approval.isWriting, !duplicates.deleting, !targets.isEmpty, authorization == .authorized else { return }
+        guard scanTask == nil, !loading, !isDiscarding, !approval.isWriting, !duplicates.deleting,
+              !targets.isEmpty, authorization == .authorized else { return }
         let selected = targets
         let cloud = allowCloud
         progress = ScanProgress()
@@ -93,9 +96,12 @@ final class Organizer {
                 } else { statusText = "本轮分析完成" }
             } catch is CancellationError {
                 scanPaused = authorization == .authorized && progress != nil
-            } catch { scanPaused = false; problem = error.localizedDescription; statusText = nil }
+            } catch { problem = error.localizedDescription; statusText = nil }
             if authorization == .authorized {
-                do { pendingAlbums = try await engine.pendingAlbums(for: targets) }
+                do {
+                    let snapshot = try await engine.archiveState(for: selected)
+                    if authorization == .authorized { applyArchiveState(snapshot) }
+                }
                 catch { problem = error.localizedDescription }
             }
         }
@@ -111,6 +117,30 @@ final class Organizer {
         guard let scanTask else { return }
         scanPaused = true
         scanTask.cancel()
+    }
+
+    private func applyArchiveState(_ state: (runID: String?, pending: [String: PendingAlbumSummary])) {
+        pendingAlbums = state.pending
+        pausedRunID = state.runID
+        scanPaused = state.runID != nil
+    }
+
+    func discardPausedScan() async {
+        guard scanPaused, !isDiscarding, !approval.isWriting else { return }
+        isDiscarding = true
+        defer { isDiscarding = false }
+        // A cancellation may still be flushing the last partial batch.
+        if let scanTask { await scanTask.value }
+        guard let id = pausedRunID, authorization == .authorized else { return }
+        approval.cancel()
+        do {
+            try await engine.discardArchiveRun(id)
+            let snapshot = try await engine.archiveState(for: targets)
+            guard authorization == .authorized else { return }
+            applyArchiveState(snapshot)
+            progress = nil
+            statusText = "已放弃本轮建议"
+        } catch { problem = error.localizedDescription }
     }
 
     func didFile(_ items: [Suggestion]) async {

@@ -32,6 +32,8 @@ struct AlbumReview: View {
     @State private var loadRevision = 0
     @State private var message: String?
     @State private var lastSkipped: Set<String> = []
+    @State private var retraction: [Suggestion] = []
+    @State private var confirmRetraction = false
     private var total: Int { organizer.pendingAlbums[album.id]?.count ?? 0 }
     private var destination: AlbumInfo? {
         organizer.filingAlbums.first { $0.id == (targetID ?? album.id) }
@@ -76,8 +78,17 @@ struct AlbumReview: View {
                 Menu {
                     Button("略过所选建议") { changeSkipped(queue.selected, skip: true) }.disabled(queue.selected.isEmpty)
                     Button("撤销上次略过") { changeSkipped(lastSkipped, skip: false) }.disabled(lastSkipped.isEmpty)
+                    Button("撤回所选建议", role: .destructive) {
+                        retraction = queue.selectedItems
+                        confirmRetraction = true
+                    }.disabled(queue.selected.isEmpty)
                 } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("建议选项") }
                 .disabled(organizer.isScanning || organizer.approval.isWriting)
+                .confirmationDialog("撤回所选的 \(retraction.count) 条归档建议？",
+                                    isPresented: $confirmRetraction, titleVisibility: .visible) {
+                    Button("撤回建议", role: .destructive) { retract(retraction) }
+                    Button("取消", role: .cancel) { }
+                } message: { Text("这些照片可以在下次分析时重新匹配。") }
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -182,6 +193,17 @@ struct AlbumReview: View {
                 try await organizer.engine.setSkipped(ids, skipped: skip, targets: organizer.targets)
                 lastSkipped = skip ? ids : []
                 queue.selected.subtract(ids)
+                await organizer.refresh()
+                loadRevision += 1
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    private func retract(_ items: [Suggestion]) {
+        Task {
+            do {
+                try await organizer.engine.discardSuggestions(items)
+                queue.selected.subtract(items.map(\.id))
                 await organizer.refresh()
                 loadRevision += 1
             } catch { message = error.localizedDescription }
