@@ -103,15 +103,25 @@ struct AlbumReview: View {
     private var filingBar: some View {
         VStack(spacing: 6) {
             Menu {
-                ForEach(organizer.filingAlbums) { candidate in
-                    Button(candidate.title) { targetID = candidate.id }
+                Section("普通相册") {
+                    ForEach(organizer.filingAlbums.filter { !$0.isShared }) { candidate in
+                        Button(candidate.title) { targetID = candidate.id }
+                    }
+                }
+                Section("共享相册") {
+                    ForEach(organizer.sharedAlbums) { candidate in
+                        Button(candidate.title) { targetID = candidate.id }
+                            .disabled(!candidate.canAddContent)
+                    }
                 }
             } label: {
-                Label(destination.map { "目标相册 · " + $0.title } ?? "选择归档到的普通相册", systemImage: "rectangle.stack")
+                Label(destination.map { "目标相册 · " + $0.title } ?? "选择目标相册", systemImage: "rectangle.stack")
                     .font(.subheadline)
-            }.disabled(organizer.approval.isWriting || organizer.filingAlbums.isEmpty)
+            }.disabled(organizer.approval.isWriting || organizer.albums.isEmpty)
             if organizer.filingAlbums.isEmpty {
-                Text("请先在「照片」中创建一个普通相册。").font(.caption).foregroundStyle(.secondary)
+                Text("没有可添加照片的相册").font(.caption).foregroundStyle(.secondary)
+            } else if targetID == nil, album.isShared, destination == nil {
+                Text("「\(album.title)」目前无法添加照片").font(.caption).foregroundStyle(.secondary)
             }
             Button {
                 guard access.requireAccess(), let destination else { return }
@@ -131,7 +141,9 @@ struct AlbumReview: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(plan.album.title).font(.title.bold())
-                    Text("即将把以下 \(plan.items.count) 项加入这个相册。原图会保留在图库中。")
+                    Text(plan.album.isShared
+                         ? "以下 \(plan.items.count) 项将与这个共享相册的参与者共享。"
+                         : "即将把以下 \(plan.items.count) 项加入这个相册。原图会保留在图库中。")
                         .foregroundStyle(.secondary)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
                         ForEach(plan.items) { item in

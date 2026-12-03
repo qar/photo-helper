@@ -67,10 +67,12 @@ actor LibraryEngine {
         var albums: [AlbumInfo] = []
         for album in albumCollections() {
             let shared = album.assetCollectionSubtype == .albumCloudShared
-            guard shared || album.canPerform(.addContent) else { continue }
+            let canAddContent = album.canPerform(.addContent)
+            guard shared || canAddContent else { continue }
             let members = PHAsset.fetchAssets(in: album, options: shared ? mediaOptions(shared: true) : nil)
             albums.append(AlbumInfo(id: album.localIdentifier, title: album.localizedTitle ?? "未命名相册",
-                                    count: members.count, coverID: members.firstObject?.localIdentifier, isShared: shared))
+                                    count: members.count, coverID: members.firstObject?.localIdentifier,
+                                    isShared: shared, canAddContent: canAddContent))
         }
         let assets = PHAsset.fetchAssets(with: mediaOptions())
         return (albums.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }, assets.count,
@@ -118,9 +120,10 @@ actor LibraryEngine {
             try Task.checkCancellation()
             let shared = album.assetCollectionSubtype == .albumCloudShared
             let useAsReference = targets.contains(album.localIdentifier) && (shared || album.canPerform(.addContent))
-            if shared && !useAsReference { continue }
             let assets = PHAsset.fetchAssets(in: album, options: mediaOptions(shared: shared))
-            if !shared { assets.enumerateObjects { asset, _, _ in filed.insert(asset.localIdentifier) } }
+            assets.enumerateObjects { asset, _, _ in
+                if !shared || !asset.sourceType.contains(.typeCloudShared) { filed.insert(asset.localIdentifier) }
+            }
             if useAsReference { referenceInputs.append((album, assets, Self.sampleIndices(count: assets.count))) }
         }
         progress.reel = ArchivePhotoReel(ids: referenceInputs.flatMap { input in
