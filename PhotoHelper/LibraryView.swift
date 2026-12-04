@@ -22,19 +22,10 @@ struct LibraryView: View {
     var body: some View {
         Group {
             if organizer.authorization == .authorized {
-                TabView {
-                    NavigationStack {
-                        archivePage
-                            .navigationTitle("相册归档")
-                            .toolbar { ToolbarItem(placement: .topBarTrailing) { settings } }
-                    }
-                    .tabItem { Label("归档", systemImage: "rectangle.stack") }
-
-                    NavigationStack {
-                        DuplicateReview(organizer: organizer, access: access)
-                            .toolbar { ToolbarItem(placement: .topBarTrailing) { settings } }
-                    }
-                    .tabItem { Label("查重", systemImage: "square.on.square") }
+                NavigationStack {
+                    archivePage
+                        .navigationTitle("相册归档")
+                        .toolbar { ToolbarItem(placement: .topBarTrailing) { settings } }
                 }
             } else {
                 NavigationStack {
@@ -63,7 +54,7 @@ struct LibraryView: View {
             Toggle(isOn: $organizer.allowCloud) {
                 Label("从 iCloud 读取缩略图", systemImage: "icloud.and.arrow.down")
             }
-            .disabled(organizer.isScanning || organizer.duplicates.running)
+            .disabled(organizer.isScanning)
             Button { access.presentationRequested = true } label: {
                 Label("试用与买断", systemImage: "person.crop.circle")
             }
@@ -76,7 +67,7 @@ struct LibraryView: View {
         ContentUnavailableView {
             Label("连接照片图库", systemImage: "photo.on.rectangle.angled")
         } description: {
-            Text("推荐在设备上生成。归档和删除都需要你选择照片并确认。")
+            Text("建议在本机生成。你选好照片并确认后，才会加入相册。")
         } actions: {
             if organizer.authorization == .notDetermined {
                 Button("选择照片访问权限") { Task { await organizer.requestPermission() } }
@@ -173,7 +164,7 @@ struct LibraryView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .controlSize(.large)
-                .disabled(organizer.loading || organizer.isDiscarding || organizer.approval.isWriting || organizer.duplicates.deleting ||
+                .disabled(organizer.loading || organizer.isDiscarding || organizer.approval.isWriting ||
                           (organizer.isScanning && organizer.scanPaused))
                 if organizer.isScanning || pendingAlbums.isEmpty { action.buttonStyle(.borderedProminent) }
                 else { action.buttonStyle(.bordered) }
@@ -245,7 +236,6 @@ struct LibraryView: View {
                     ForEach(pendingAlbums) { album in
                         NavigationLink {
                             AlbumReview(album: album, organizer: organizer, access: access)
-                                .toolbar(.hidden, for: .tabBar)
                         } label: {
                             HStack(spacing: 12) {
                                 PhotoTile(id: organizer.pendingAlbums[album.id]?.previewID, cloud: organizer.allowCloud)

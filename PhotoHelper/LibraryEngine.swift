@@ -143,12 +143,6 @@ actor LibraryEngine {
         try store(for: targets).remove(ids)
     }
 
-    func forgetDeleted(_ ids: Set<String>) throws {
-        let store = try localIndex()
-        try store.remove(ids)
-        try store.pruneDuplicatePrints(ids)
-    }
-
     func setSkipped(_ ids: Set<String>, skipped: Bool, targets: Set<String>) throws {
         try checkAccess()
         try store(for: targets).setSkipped(ids, skipped: skipped)
@@ -403,7 +397,7 @@ actor LibraryEngine {
         return index
     }
 
-    func localIndex() throws -> ReviewIndex {
+    private func localIndex() throws -> ReviewIndex {
         if index == nil {
             let directory = try FileManager.default.url(for: .applicationSupportDirectory,
                                                        in: .userDomainMask, appropriateFor: nil, create: true)
