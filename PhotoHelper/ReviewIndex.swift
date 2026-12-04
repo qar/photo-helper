@@ -46,12 +46,8 @@ final class ReviewIndex {
             try execute("CREATE TABLE IF NOT EXISTS archive_run (id TEXT PRIMARY KEY, previous_model TEXT)")
             try execute("CREATE TABLE IF NOT EXISTS archive_baseline AS SELECT * FROM entries WHERE 0")
             try execute("CREATE UNIQUE INDEX IF NOT EXISTS archive_baseline_id ON archive_baseline(id)")
-            try execute("""
-                CREATE TABLE IF NOT EXISTS duplicate_print_v1 (
-                    id TEXT PRIMARY KEY, version REAL NOT NULL, hash INTEGER NOT NULL,
-                    colors BLOB NOT NULL, digest BLOB
-                )
-                """)
+            // Older versions cached duplicate-detection fingerprints alongside the archive index.
+            try execute("DROP TABLE IF EXISTS duplicate_print_v1")
         } catch {
             throw error
         }
@@ -293,50 +289,6 @@ final class ReviewIndex {
         }
     }
 
-    func duplicatePrints() throws -> [String: CachedDuplicatePrint] {
-        try statement("SELECT id, version, hash, colors, digest FROM duplicate_print_v1") { stmt in
-            var result: [String: CachedDuplicatePrint] = [:]
-            try rows(stmt) {
-                guard let colors = blob(stmt, 3), colors.count == 192 else { return }
-                let visual = VisualFingerprint(hash: UInt64(bitPattern: sqlite3_column_int64(stmt, 2)), colors: colors)
-                result[string(stmt, 0)] = CachedDuplicatePrint(version: sqlite3_column_double(stmt, 1),
-                                                             visual: visual, digest: blob(stmt, 4))
-            }
-            return result
-        }
-    }
-
-    func saveDuplicatePrints(_ samples: [DuplicateSample]) throws {
-        guard !samples.isEmpty else { return }
-        try transaction {
-            try statement("INSERT OR REPLACE INTO duplicate_print_v1 (id, version, hash, colors, digest) VALUES (?, ?, ?, ?, ?)") { stmt in
-                for sample in samples {
-                    bind(sample.photo.id, to: stmt, at: 1)
-                    sqlite3_bind_double(stmt, 2, sample.photo.version)
-                    sqlite3_bind_int64(stmt, 3, Int64(bitPattern: sample.visual.hash))
-                    bind(sample.visual.colors, to: stmt, at: 4)
-                    if let digest = sample.digest { bind(digest, to: stmt, at: 5) }
-                    else { sqlite3_bind_null(stmt, 5) }
-                    try finish(stmt)
-                    sqlite3_reset(stmt)
-                }
-            }
-        }
-    }
-
-    func pruneDuplicatePrints(_ ids: Set<String>) throws {
-        guard !ids.isEmpty else { return }
-        try transaction {
-            try statement("DELETE FROM duplicate_print_v1 WHERE id = ?") { stmt in
-                for id in ids {
-                    bind(id, to: stmt, at: 1)
-                    try finish(stmt)
-                    sqlite3_reset(stmt)
-                }
-            }
-        }
-    }
-
     private func transaction<T>(_ body: () throws -> T) throws -> T {
         try execute("BEGIN IMMEDIATE")
         do {
@@ -360,15 +312,6 @@ final class ReviewIndex {
 
     private func bind(_ value: String, to stmt: OpaquePointer, at index: Int32) {
         sqlite3_bind_text(stmt, index, value, -1, Self.transient)
-    }
-
-    private func bind(_ value: Data, to stmt: OpaquePointer, at index: Int32) {
-        _ = value.withUnsafeBytes { sqlite3_bind_blob(stmt, index, $0.baseAddress, Int32($0.count), Self.transient) }
-    }
-
-    private func blob(_ stmt: OpaquePointer, _ column: Int32) -> Data? {
-        guard let bytes = sqlite3_column_blob(stmt, column) else { return nil }
-        return Data(bytes: bytes, count: Int(sqlite3_column_bytes(stmt, column)))
     }
 
     private func finish(_ stmt: OpaquePointer) throws {

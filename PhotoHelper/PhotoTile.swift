@@ -4,7 +4,6 @@ import SwiftUI
 struct PhotoTile: View {
     let id: String?
     var cloud = false
-    var fit = false
     var pixels: CGFloat = 360
     @State private var image: UIImage?
     @State private var request: PHImageRequestID?
@@ -15,7 +14,7 @@ struct PhotoTile: View {
         ZStack {
             Rectangle().fill(.quaternary)
             Image(systemName: "photo").foregroundStyle(.tertiary)
-            if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: fit ? .fit : .fill) }
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
         }
         .clipped()
         .onAppear { load() }
@@ -41,7 +40,7 @@ struct PhotoTile: View {
         options.resizeMode = .fast
         options.isNetworkAccessAllowed = cloud
         request = Self.manager.requestImage(for: asset, targetSize: CGSize(width: pixels, height: pixels),
-                                             contentMode: fit ? .aspectFit : .aspectFill, options: options) { result, info in
+                                             contentMode: .aspectFill, options: options) { result, info in
             guard let result, (info?[PHImageCancelledKey] as? Bool) != true else { return }
             DispatchQueue.main.async { if boundID == id { image = result } }
         }

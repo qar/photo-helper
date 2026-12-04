@@ -11,7 +11,6 @@ enum ArchiveCountState: Equatable {
 final class Organizer {
     let engine = LibraryEngine()
     let approval = ReviewApproval()
-    let duplicates = DuplicateReviewModel()
     private(set) var authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
     private(set) var albums: [AlbumInfo] = []
     private(set) var archiveCountState = ArchiveCountState.counting
@@ -50,7 +49,6 @@ final class Organizer {
         guard authorization == .authorized else {
             pause()
             approval.cancel()
-            duplicates.clear()
             pausedRunID = nil
             scanPaused = false
             catalogTask = nil
@@ -74,9 +72,6 @@ final class Organizer {
         albums = catalog.albums
         archiveCountState = .ready(catalog.counts)
         recent = catalog.recent
-        if case let .album(id) = duplicates.scope, !sharedAlbums.contains(where: { $0.id == id }) {
-            duplicates.setScope(.sharedAlbums)
-        }
         await refreshSuggestions()
     }
 
@@ -105,7 +100,7 @@ final class Organizer {
     }
 
     func start() {
-        guard scanTask == nil, !loading, !isDiscarding, !approval.isWriting, !duplicates.deleting,
+        guard scanTask == nil, !loading, !isDiscarding, !approval.isWriting,
               !targets.isEmpty, authorization == .authorized else { return }
         let selected = targets
         let cloud = allowCloud
@@ -195,16 +190,6 @@ final class Organizer {
 
     func didFile(_ items: [Suggestion]) async {
         do { try await engine.complete(Set(items.map(\.id)), targets: targets) }
-        catch { problem = error.localizedDescription }
-        await refresh()
-    }
-
-    func didDelete(_ ids: Set<String>) async {
-        if let scanTask {
-            scanTask.cancel()
-            await scanTask.value
-        }
-        do { try await engine.forgetDeleted(ids) }
         catch { problem = error.localizedDescription }
         await refresh()
     }

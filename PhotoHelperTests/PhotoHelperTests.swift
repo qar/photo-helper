@@ -1,4 +1,3 @@
-import Photos
 import SQLite3
 import SwiftUI
 import XCTest
@@ -9,12 +8,12 @@ final class PhotoHelperTests: XCTestCase {
         let app = UIApplication.shared
         let original = app.isIdleTimerDisabled
         let scene = try XCTUnwrap(app.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        func screen(_ phase: ScenePhase, album: Bool, duplicates: Bool) -> some View {
+        func screen(_ phase: ScenePhase, album: Bool) -> some View {
             Color.clear
-                .modifier(AnalysisIdleTimer(albumAnalysisRunning: album, duplicateDetectionRunning: duplicates))
+                .modifier(AnalysisIdleTimer(albumAnalysisRunning: album))
                 .environment(\.scenePhase, phase)
         }
-        let host = UIHostingController(rootView: screen(.active, album: false, duplicates: false))
+        let host = UIHostingController(rootView: screen(.active, album: false))
         let window = UIWindow(windowScene: scene)
         window.rootViewController = host
         window.isHidden = false
@@ -22,8 +21,8 @@ final class PhotoHelperTests: XCTestCase {
             window.isHidden = true
             app.isIdleTimerDisabled = original
         }
-        func check(_ phase: ScenePhase, album: Bool, duplicates: Bool, awake: Bool, line: UInt = #line) async throws {
-            host.rootView = screen(phase, album: album, duplicates: duplicates)
+        func check(_ phase: ScenePhase, album: Bool, awake: Bool, line: UInt = #line) async throws {
+            host.rootView = screen(phase, album: album)
             host.view.setNeedsLayout()
             host.view.layoutIfNeeded()
             for _ in 0..<50 where app.isIdleTimerDisabled != awake {
@@ -31,14 +30,12 @@ final class PhotoHelperTests: XCTestCase {
             }
             XCTAssertEqual(app.isIdleTimerDisabled, awake, line: line)
         }
-        try await check(.active, album: true, duplicates: false, awake: true)
-        try await check(.active, album: true, duplicates: true, awake: true)
-        try await check(.active, album: false, duplicates: true, awake: true)
-        try await check(.inactive, album: false, duplicates: true, awake: false)
-        try await check(.active, album: false, duplicates: true, awake: true)
-        try await check(.background, album: false, duplicates: true, awake: false)
-        try await check(.active, album: false, duplicates: true, awake: true)
-        try await check(.active, album: false, duplicates: false, awake: false)
+        try await check(.active, album: true, awake: true)
+        try await check(.inactive, album: true, awake: false)
+        try await check(.active, album: true, awake: true)
+        try await check(.background, album: true, awake: false)
+        try await check(.active, album: true, awake: true)
+        try await check(.active, album: false, awake: false)
     }
 
     #if DEBUG && PHOTOHELPER_DEVICE_TESTING
@@ -161,80 +158,6 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertEqual(writer.received.first?.items, [sample])
     }
 
-    func testDuplicateGroupPrefersPersonalPhotoToSharedCopy() async {
-        let personal = DuplicatePhoto(id: "personal", date: nil, width: 200, height: 200, favorite: false, live: false, version: 1, canDelete: true)
-        let shared = DuplicatePhoto(id: "shared", date: nil, width: 200, height: 200,
-                                    favorite: false, live: false, version: 1, canDelete: false, isShared: true)
-        let visual = VisualFingerprint(hash: 0, colors: Data(repeating: 90, count: 192))
-        let samples = [shared, personal].map { DuplicateSample(photo: $0, visual: visual) }
-        let groups = await DuplicateMatcher.groups(samples)
-        XCTAssertEqual(groups.first?.map(\.photo.id), ["personal", "shared"])
-    }
-
-    @MainActor func testManualDuplicateDeletionOnlyAcceptsCurrentReviewedSelection() async throws {
-        final class Writer: DuplicateDeleting {
-            var calls: [[String]] = []
-            var cancel = false
-            func delete(_ plan: DuplicateDeletionPlan) async throws {
-                calls.append(plan.photos.map(\.id))
-                if cancel { throw NSError(domain: PHPhotosErrorDomain, code: PHPhotosError.Code.userCancelled.rawValue) }
-            }
-        }
-        func photo(_ id: String, favorite: Bool = false, writable: Bool = true) -> DuplicatePhoto {
-            DuplicatePhoto(id: id, date: nil, width: 20, height: 10, favorite: favorite, live: false, version: 1, canDelete: writable)
-        }
-        let keeper = photo("keeper"), otherKeeper = photo("otherKeeper"), copy = photo("copy")
-        let group = DuplicateGroup(keeper: keeper, others: [otherKeeper, copy, photo("favorite", favorite: true), photo("readonly", writable: false)], exact: false)
-        let replacement = photo("otherCopy")
-        let exact = DuplicateGroup(keeper: otherKeeper, others: [replacement], exact: true)
-        let initial = DuplicateResult(groups: [group, exact], progress: DuplicateProgress(), paused: false)
-        let review = DuplicateReviewModel(result: initial)
-        let writer = Writer()
-        review.previewDeletion(groupID: group.id, selected: [otherKeeper.id])
-        XCTAssertEqual(review.deletionPreview?.photos.map(\.id), [otherKeeper.id])
-        let remaining = initial.removing([otherKeeper.id])
-        XCTAssertEqual(remaining.groups.map(\.id), [group.id])
-        XCTAssertEqual(remaining.groups.first?.others.first?.id, replacement.id)
-        let threeCopies = DuplicateGroup(keeper: otherKeeper, others: [replacement, photo("third")], exact: true)
-        let promoted = DuplicateResult(groups: [group, threeCopies], progress: DuplicateProgress(), paused: false)
-            .removing([otherKeeper.id])
-        XCTAssertEqual(promoted.groups.last?.keeper.id, replacement.id)
-        XCTAssertEqual(promoted.groups.last?.others.map(\.id), ["third"])
-        for blocked in ["keeper", "otherCopy", "favorite", "readonly", "missing"] {
-            review.previewDeletion(groupID: group.id, selected: ["copy", blocked])
-            XCTAssertNil(review.deletionPreview)
-        }
-        review.previewDeletion(groupID: group.id, selected: [])
-        XCTAssertNil(review.deletionPreview)
-        func propose() throws -> UUID {
-            review.previewDeletion(groupID: group.id, selected: [copy.id])
-            return try XCTUnwrap(review.deletionPreview?.id)
-        }
-        let cancelled = try propose()
-        review.cancelDeletion()
-        _ = try await review.confirmDeletion(id: cancelled, accessAllowed: true, writer: writer)
-        let expired = try propose()
-        do {
-            _ = try await review.confirmDeletion(id: expired, accessAllowed: false, writer: writer)
-            XCTFail("Expired access allowed deleting")
-        } catch LibraryProblem.unavailable { }
-        let current = try propose()
-        _ = try await review.confirmDeletion(id: expired, accessAllowed: true, writer: writer)
-        XCTAssertTrue(writer.calls.isEmpty)
-        writer.cancel = true
-        let refused = try await review.confirmDeletion(id: current, accessAllowed: true, writer: writer)
-        XCTAssertTrue(refused.isEmpty)
-        XCTAssertEqual(review.result?.groups.first?.others.count, 4)
-        writer.cancel = false
-        let confirmed = try propose()
-        let deleted = try await review.confirmDeletion(id: confirmed, accessAllowed: true, writer: writer)
-        _ = try await review.confirmDeletion(id: confirmed, accessAllowed: true, writer: writer)
-        XCTAssertEqual(writer.calls, [["copy"], ["copy"]])
-        XCTAssertEqual(deleted, ["copy"])
-        XCTAssertEqual(review.result?.groups.first?.others.map(\.id), ["otherKeeper", "favorite", "readonly"])
-        XCTAssertEqual(initial.removing(["otherCopy"]).groups.map(\.id), [group.id])
-    }
-
     func testTrialEndsAtExactlySevenDaysAndRefundFallsBack() {
         let start = Date(timeIntervalSince1970: 1_000_000)
         let trial = AccessTransaction(productID: AccessPolicy.trialProductID, originalPurchaseDate: start)
@@ -294,21 +217,19 @@ final class PhotoHelperTests: XCTestCase {
     func testDiscardAfterRelaunchKeepsLegacyAndCompletedArchiveResults() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
-        do {
-            var db: OpaquePointer?
-            XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
-            defer { sqlite3_close(db) }
-            let legacy = """
-                CREATE TABLE scope (value TEXT NOT NULL);
-                INSERT INTO scope VALUES ('A');
-                CREATE TABLE reference_model (value TEXT NOT NULL);
-                INSERT INTO reference_model VALUES ('v1');
-                CREATE TABLE entries (id TEXT PRIMARY KEY, version REAL NOT NULL, album TEXT NOT NULL,
-                                      distance REAL NOT NULL, date REAL NOT NULL, reviewed INTEGER NOT NULL);
-                INSERT INTO entries VALUES ('legacy', 1, 'A', 0.3, 1, 0);
-                """
-            XCTAssertEqual(sqlite3_exec(db, legacy, nil, nil, nil), SQLITE_OK)
-        }
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let legacy = """
+            CREATE TABLE scope (value TEXT NOT NULL);
+            INSERT INTO scope VALUES ('A');
+            CREATE TABLE reference_model (value TEXT NOT NULL);
+            INSERT INTO reference_model VALUES ('v1');
+            CREATE TABLE entries (id TEXT PRIMARY KEY, version REAL NOT NULL, album TEXT NOT NULL,
+                                  distance REAL NOT NULL, date REAL NOT NULL, reviewed INTEGER NOT NULL);
+            INSERT INTO entries VALUES ('legacy', 1, 'A', 0.3, 1, 0), ('manual-skip', 1, 'A', 0.2, 2, 2);
+            """
+        XCTAssertEqual(sqlite3_exec(db, legacy, nil, nil, nil), SQLITE_OK)
         let completed: String
         let paused: String
         do {
@@ -324,8 +245,21 @@ final class PhotoHelperTests: XCTestCase {
             XCTAssertNotEqual(paused, completed)
             try store.save([archiveRecord("first-batch"), archiveRecord("new-weak", weak: true)])
         }
+        let oldCache = """
+            CREATE TABLE IF NOT EXISTS duplicate_print_v1 (id TEXT PRIMARY KEY, version REAL NOT NULL,
+                hash INTEGER NOT NULL, colors BLOB NOT NULL, digest BLOB);
+            INSERT INTO duplicate_print_v1 VALUES ('legacy', 1, 0, zeroblob(192), NULL);
+            """
+        XCTAssertEqual(sqlite3_exec(db, oldCache, nil, nil, nil), SQLITE_OK)
         let reopened = try ReviewIndex(url: url)
+        let cacheQuery = "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'duplicate_print_v1'"
+        var cacheTable: OpaquePointer?
+        XCTAssertEqual(sqlite3_prepare_v2(db, cacheQuery, -1, &cacheTable, nil), SQLITE_OK)
+        defer { sqlite3_finalize(cacheTable) }
+        XCTAssertEqual(sqlite3_step(cacheTable), SQLITE_DONE, "The retired cache must be gone after upgrading.")
         try reopened.useScope("A")
+        try reopened.useReferences("v1")
+        XCTAssertEqual(Set(try reopened.suggestions(in: "A").map(\.id)), ["legacy", "completed", "first-batch"])
         XCTAssertEqual(try reopened.activeArchiveRun(), paused)
         XCTAssertEqual(try reopened.beginArchiveRun(), paused)
         try reopened.discardArchiveRun(completed)
@@ -334,9 +268,11 @@ final class PhotoHelperTests: XCTestCase {
         try reopened.discardArchiveRun(paused)
         try reopened.discardArchiveRun(paused)
         XCTAssertNil(try reopened.activeArchiveRun())
-        XCTAssertEqual(try reopened.versions(), ["legacy": 1, "completed": 1, "old-weak": 1])
+        XCTAssertEqual(try reopened.versions(), ["legacy": 1, "manual-skip": 1, "completed": 1, "old-weak": 1])
         XCTAssertEqual(try reopened.weakMatchCount(), 1)
         XCTAssertEqual(Set(try reopened.suggestions(in: "A").map(\.id)), ["legacy", "completed"])
+        try reopened.setSkipped(["manual-skip"], skipped: false)
+        XCTAssertEqual(Set(try reopened.suggestions(in: "A").map(\.id)), ["legacy", "manual-skip", "completed"])
     }
 
     func testDiscardRestoresPreviousReferenceModelAndHonorsManualReview() throws {
@@ -554,38 +490,6 @@ final class PhotoHelperTests: XCTestCase {
         XCTAssertNil(AlbumConsensus.verifiedDistance(0.0018, layout: workout, other: cat))
         XCTAssertEqual(AlbumConsensus.verifiedDistance(0, layout: workout, other: workout), 0)
         XCTAssertEqual(AlbumConsensus.verifiedDistance(0.40, layout: workout, other: cat), 0.40)
-    }
-
-    func testSimilarGroupsMatchTheKeeperDirectlyAndPreferFavorites() async {
-        func sample(_ id: String, hash: UInt64, color: UInt8, favorite: Bool = false, width: Int = 400) -> DuplicateSample {
-            let photo = DuplicatePhoto(id: id, date: nil, width: width, height: 400, favorite: favorite, live: false, version: 1, canDelete: true)
-            return DuplicateSample(photo: photo, visual: VisualFingerprint(hash: hash, colors: Data(repeating: color, count: 192)))
-        }
-        let keeper = sample("a", hash: 0, color: 80, favorite: true)
-        let near = sample("b", hash: 0b111, color: 89)
-        let chain = sample("c", hash: 0b111111, color: 97)
-        let otherColor = sample("d", hash: 0, color: 200)
-        let landscape = sample("e", hash: 0, color: 80, width: 600)
-        let groups = await DuplicateMatcher.groups([landscape, chain, near, otherColor, keeper])
-        XCTAssertEqual(groups.map { $0.map(\.photo.id) }, [["a", "b"]])
-    }
-
-    func testMatching44000PhotoRecordsKeepsEveryMemberOfALargeGroup() async {
-        let visual = VisualFingerprint(hash: 728, colors: Data(repeating: 123, count: 192))
-        let samples = (0..<44_000).map { index in
-            let photo = DuplicatePhoto(id: String(index), date: nil, width: 400, height: 300,
-                                       favorite: index == 43_999, live: false, version: 1, canDelete: true)
-            return DuplicateSample(photo: photo, visual: visual)
-        }
-        var lastCount = 0
-        let groups = await DuplicateMatcher.groups(samples) { count, _ in
-            XCTAssertGreaterThan(count, lastCount)
-            lastCount = count
-        }
-        XCTAssertEqual(lastCount, samples.count)
-        XCTAssertEqual(groups.count, 1)
-        XCTAssertEqual(groups.first?.count, 44_000)
-        XCTAssertEqual(groups.first?.first?.photo.id, "43999")
     }
 
     func testChangedReferencesInvalidateRecommendations() throws {
