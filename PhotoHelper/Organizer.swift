@@ -1,6 +1,12 @@
 import Photos
 import SwiftUI
 
+enum ArchiveCountState: Equatable {
+    case counting
+    case ready(ArchiveCounts)
+    case unavailable
+}
+
 @MainActor @Observable
 final class Organizer {
     let engine = LibraryEngine()
@@ -8,7 +14,7 @@ final class Organizer {
     let duplicates = DuplicateReviewModel()
     private(set) var authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
     private(set) var albums: [AlbumInfo] = []
-    private(set) var libraryCount = 0
+    private(set) var archiveCountState = ArchiveCountState.counting
     private(set) var recent: [String] = []
     private(set) var targets = Set(UserDefaults.standard.stringArray(forKey: "referenceAlbums") ?? [])
     private(set) var progress: ScanProgress?
@@ -23,6 +29,7 @@ final class Organizer {
         didSet { UserDefaults.standard.set(allowCloud, forKey: "allowCloudThumbnails") }
     }
     @ObservationIgnored private var scanTask: Task<Void, Never>?
+    @ObservationIgnored private var catalogTask: Task<LibraryEngine.Catalog, Error>?
     private var pausedRunID: String?
     private var generation = 0
 
@@ -38,6 +45,7 @@ final class Organizer {
     func refresh() async {
         generation += 1
         let current = generation
+        catalogTask?.cancel()
         authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard authorization == .authorized else {
             pause()
@@ -45,25 +53,46 @@ final class Organizer {
             duplicates.clear()
             pausedRunID = nil
             scanPaused = false
-            albums = []; pendingAlbums = [:]; recent = []; libraryCount = 0; progress = nil; statusText = nil; loading = false
+            catalogTask = nil
+            archiveCountState = .unavailable
+            albums = []; pendingAlbums = [:]; recent = []; progress = nil; statusText = nil; loading = false
             return
         }
+        if archiveCountState == .unavailable { archiveCountState = .counting }
         loading = true
-        defer { if generation == current { loading = false } }
+        let task = Task { [engine] in try await engine.catalog() }
+        catalogTask = task
+        defer { if generation == current { catalogTask = nil; loading = false } }
+        let catalog: LibraryEngine.Catalog
         do {
-            let (fresh, total, latest) = try await engine.catalog()
-            guard generation == current, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
-            albums = fresh
-            if case let .album(id) = duplicates.scope, !sharedAlbums.contains(where: { $0.id == id }) {
-                duplicates.setScope(.sharedAlbums)
-            }
-            libraryCount = total
-            recent = latest
-            if !isScanning, !isDiscarding {
-                let snapshot = try await engine.archiveState(for: targets)
-                if generation == current, !isScanning, !isDiscarding { applyArchiveState(snapshot) }
-            }
-        } catch { if generation == current { problem = error.localizedDescription } }
+            catalog = try await task.value
+        } catch {
+            if generation == current { archiveCountState = .unavailable; problem = error.localizedDescription }
+            return
+        }
+        guard generation == current, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
+        albums = catalog.albums
+        archiveCountState = .ready(catalog.counts)
+        recent = catalog.recent
+        if case let .album(id) = duplicates.scope, !sharedAlbums.contains(where: { $0.id == id }) {
+            duplicates.setScope(.sharedAlbums)
+        }
+        await refreshSuggestions()
+    }
+
+    func refreshSuggestions() async {
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
+            await refresh()
+            return
+        }
+        guard !isScanning, !isDiscarding else { return }
+        let selected = targets
+        let current = generation
+        do {
+            let snapshot = try await engine.archiveState(for: selected)
+            guard generation == current, targets == selected, !isScanning, !isDiscarding else { return }
+            applyArchiveState(snapshot)
+        } catch { if generation == current, targets == selected { problem = error.localizedDescription } }
     }
 
     func setTargets(_ ids: Set<String>) async {
@@ -72,7 +101,7 @@ final class Organizer {
         targets = ids
         UserDefaults.standard.set(ids.sorted(), forKey: "referenceAlbums")
         pendingAlbums = [:]; progress = nil; statusText = nil; scanPaused = false; pausedRunID = nil
-        await refresh()
+        await refreshSuggestions()
     }
 
     func start() {
