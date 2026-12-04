@@ -142,7 +142,7 @@ final class PhotosIntegrationTests: XCTestCase {
         let referenceID = try XCTUnwrap(sampleIDs.first)
         let candidates = Set(sampleIDs.dropFirst())
         let engine = LibraryEngine()
-        let (catalog, _, _) = try await engine.catalog()
+        let (catalog, initialCounts, _) = try await engine.catalog()
         let album = try XCTUnwrap(catalog.first { $0.id == albumID })
         let targets: Set<String> = [albumID]
         let defaults = UserDefaults.standard
@@ -229,6 +229,8 @@ final class PhotosIntegrationTests: XCTestCase {
         XCTAssertEqual(members(), [referenceID])
         let suggestions = try await engine.suggestions(for: albumID, targets: targets)
         await organizer.refresh()
+        guard case let .ready(analyzedCounts) = organizer.archiveCountState else { return XCTFail("Missing home counts") }
+        XCTAssertEqual(analyzedCounts.unfiled, initialCounts.unfiled)
         organizer.start()
         XCTAssertTrue(organizer.isScanning)
         await organizer.discardCurrentScan()
@@ -267,6 +269,10 @@ final class PhotosIntegrationTests: XCTestCase {
         let acceptedResult = try await gate.confirm(id: accepted.id, accessAllowed: true, writer: SystemAlbumWriter())
         XCTAssertTrue(acceptedResult)
         XCTAssertEqual(members(), expected.union([referenceID]))
+        await organizer.didFile(selection.selectedItems)
+        guard case let .ready(filedCounts) = organizer.archiveCountState else { return XCTFail("Missing updated home counts") }
+        XCTAssertEqual(filedCounts.total, initialCounts.total)
+        XCTAssertEqual(filedCounts.unfiled, initialCounts.unfiled - expected.count)
         selection.toggleAll()
         gate.present(.existing(album), items: selection.selectedItems)
         let stale = try XCTUnwrap(gate.preview)
@@ -293,18 +299,42 @@ final class PhotosIntegrationTests: XCTestCase {
             ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
         }
         let suffix = UUID().uuidString
+        let engine = LibraryEngine()
+        let defaults = UserDefaults.standard
+        let previousTargets = defaults.array(forKey: "referenceAlbums")
+        defaults.removeObject(forKey: "referenceAlbums")
+        let organizer = Organizer()
+        if let previousTargets { defaults.set(previousTargets, forKey: "referenceAlbums") }
+        XCTAssertTrue(organizer.targets.isEmpty)
+        guard case .counting = organizer.archiveCountState else { return XCTFail("Initial count is unknown") }
+        await organizer.refresh()
+        guard case let .ready(baseline) = organizer.archiveCountState else { return XCTFail("Missing counts without reference albums") }
         var referenceID = ""
+        var secondID = ""
         var assetIDs: [String] = []
         try PHPhotoLibrary.shared().performChangesAndWait {
             let reference = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "参考 \(suffix)")
             referenceID = reference.placeholderForCreatedAssetCollection.localIdentifier
+            let second = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "其他 \(suffix)")
+            secondID = second.placeholderForCreatedAssetCollection.localIdentifier
             for index in 0..<4 {
-                guard let item = PHAssetChangeRequest.creationRequestForAsset(from: image).placeholderForCreatedAsset else { continue }
+                let create = PHAssetChangeRequest.creationRequestForAsset(from: image)
+                create.isFavorite = index == 3
+                guard let item = create.placeholderForCreatedAsset else { continue }
                 assetIDs.append(item.localIdentifier)
-                if index == 0 { reference.addAssets([item] as NSArray) }
+                if index == 0 {
+                    reference.addAssets([item] as NSArray)
+                    second.addAssets([item] as NSArray)
+                }
             }
         }
         guard assetIDs.count == 4 else { return XCTFail("Missing fixture photos") }
+        func checkCounts(additionalUnfiled: Int, line: UInt = #line) async throws {
+            let counts = try await engine.catalog().counts
+            XCTAssertEqual(counts.total, baseline.total + 4, line: line)
+            XCTAssertEqual(counts.unfiled, baseline.unfiled + additionalUnfiled, line: line)
+            XCTAssertEqual(counts.filed, baseline.filed + 4 - additionalUnfiled, line: line)
+        }
         func regularAlbumIDs() -> Set<String> {
             let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
             return Set((0..<albums.count).map { albums.object(at: $0).localIdentifier })
@@ -330,6 +360,7 @@ final class PhotosIntegrationTests: XCTestCase {
         let cancelledResult = try await gate.confirm(id: cancelled.id, accessAllowed: true, writer: writer)
         XCTAssertFalse(cancelledResult)
         XCTAssertEqual(regularAlbumIDs(), before)
+        try await checkCounts(additionalUnfiled: 3)
         gate.present(destination, items: selection)
         let accepted = try XCTUnwrap(gate.preview)
         let title = "已核对 \(suffix)"
@@ -362,6 +393,14 @@ final class PhotosIntegrationTests: XCTestCase {
         XCTAssertEqual(members(album), Set(selection.map(\.id)))
         XCTAssertEqual(PHAsset.fetchAssets(withLocalIdentifiers: assetIDs, options: nil).count, 4)
         XCTAssertEqual(PHAsset.fetchAssets(with: .image, options: nil).count, imageCount)
+        let sharedMember = try XCTUnwrap(PHAsset.readableAsset(withID: assetIDs[0]))
+        let second = try XCTUnwrap(PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [secondID], options: nil).firstObject)
+        for (collection, expectedUnfiled) in [(reference, 1), (second, 2)] {
+            try PHPhotoLibrary.shared().performChangesAndWait {
+                PHAssetCollectionChangeRequest(for: collection)?.removeAssets([sharedMember] as NSArray)
+            }
+            try await checkCounts(additionalUnfiled: expectedUnfiled)
+        }
         #endif
     }
 

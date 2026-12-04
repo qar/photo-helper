@@ -21,6 +21,13 @@ struct ScanProgress {
     var pending: [String: PendingAlbumSummary] = [:]
 }
 
+struct ArchiveCounts: Equatable {
+    let total: Int
+    let unfiled: Int
+
+    var filed: Int { total - unfiled }
+}
+
 private struct ArchiveDescriptor {
     let print: VNFeaturePrintObservation
     let layout: VisualFingerprint?
@@ -60,29 +67,45 @@ private struct ReferenceAlbum {
 }
 
 actor LibraryEngine {
+    typealias Catalog = (albums: [AlbumInfo], counts: ArchiveCounts, recent: [String])
     private var index: ReviewIndex?
 
-    func catalog() throws -> (albums: [AlbumInfo], count: Int, recent: [String]) {
+    func catalog() throws -> Catalog {
         try checkAccess()
         var albums: [AlbumInfo] = []
-        for album in albumCollections() {
+        var filed = try filedAssetIDs { album, members in
             let shared = album.assetCollectionSubtype == .albumCloudShared
             let canAddContent = album.canPerform(.addContent)
-            guard shared || canAddContent else { continue }
-            let members = PHAsset.fetchAssets(in: album, options: shared ? mediaOptions(shared: true) : nil)
+            guard shared || canAddContent else { return }
             albums.append(AlbumInfo(id: album.localIdentifier, title: album.localizedTitle ?? "未命名相册",
                                     count: members.count, coverID: members.firstObject?.localIdentifier,
                                     isShared: shared, canAddContent: canAddContent))
         }
+        let assets = PHAsset.fetchAssets(with: mediaOptions())
+        var unfiled = assets.count
+        if !filed.isEmpty {
+            assets.enumerateObjects { asset, _, stop in
+                if Task.isCancelled { stop.pointee = true; return }
+                if filed.remove(asset.localIdentifier) != nil {
+                    unfiled -= 1
+                    if filed.isEmpty { stop.pointee = true }
+                }
+            }
+        }
+        try Task.checkCancellation()
+        let counts = ArchiveCounts(total: assets.count, unfiled: unfiled)
         #if DEBUG && PHOTOHELPER_DEVICE_TESTING
+        if ProcessInfo.processInfo.arguments.contains("--report-archive-counts") {
+            let report = "PHOTOHELPER_ARCHIVE_COUNTS total=\(counts.total) filed=\(counts.filed) unfiled=\(counts.unfiled)\n"
+            FileHandle.standardOutput.write(Data(report.utf8))
+        }
         if ProcessInfo.processInfo.arguments.contains("--report-shared-album-access") {
             let shared = albums.filter(\.isShared)
             let report = "PHOTOHELPER_SHARED_ACCESS total=\(shared.count) writable=\(shared.filter(\.canAddContent).count)\n"
             FileHandle.standardOutput.write(Data(report.utf8))
         }
         #endif
-        let assets = PHAsset.fetchAssets(with: mediaOptions())
-        return (albums.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }, assets.count,
+        return (albums.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }, counts,
                 (0..<min(assets.count, 5)).map { assets.object(at: $0).localIdentifier })
     }
 
@@ -136,7 +159,6 @@ actor LibraryEngine {
         try checkAccess()
         let store = try store(for: targets)
         let runID = try store.beginArchiveRun()
-        var filed: Set<String> = []
         var referenceAlbums: [ReferenceAlbum] = []
         var referenceKeys: [String] = []
         var progress = ScanProgress()
@@ -144,16 +166,9 @@ actor LibraryEngine {
         let displayInterval = Duration.milliseconds(100)
         var nextUpdate = clock.now
         var referenceInputs: [(album: PHAssetCollection, assets: PHFetchResult<PHAsset>, indices: [Int])] = []
-        for album in albumCollections() {
-            try Task.checkCancellation()
+        let filed = try filedAssetIDs { album, assets in
             let shared = album.assetCollectionSubtype == .albumCloudShared
             let useAsReference = targets.contains(album.localIdentifier) && (shared || album.canPerform(.addContent))
-            let assets = PHAsset.fetchAssets(in: album, options: mediaOptions(shared: shared))
-            assets.enumerateObjects { asset, _, stop in
-                if Task.isCancelled { stop.pointee = true; return }
-                if !shared || !asset.sourceType.contains(.typeCloudShared) { filed.insert(asset.localIdentifier) }
-            }
-            try Task.checkCancellation()
             if useAsReference { referenceInputs.append((album, assets, Self.sampleIndices(count: assets.count))) }
         }
         guard referenceInputs.count == targets.count else { throw LibraryProblem.missingReferences }
@@ -348,6 +363,24 @@ actor LibraryEngine {
             collections.enumerateObjects { album, _, _ in albums.append(album) }
         }
         return albums
+    }
+
+    private func filedAssetIDs(visit: (PHAssetCollection, PHFetchResult<PHAsset>) -> Void) throws -> Set<String> {
+        try Task.checkCancellation()
+        var filed: Set<String> = []
+        for album in albumCollections() {
+            try Task.checkCancellation()
+            let shared = album.assetCollectionSubtype == .albumCloudShared
+            let members = PHAsset.fetchAssets(in: album, options: mediaOptions(shared: shared))
+            members.enumerateObjects { asset, _, stop in
+                if Task.isCancelled { stop.pointee = true; return }
+                // A shared copy has its own ID. Only a membership of the original counts as filed.
+                if !shared || !asset.sourceType.contains(.typeCloudShared) { filed.insert(asset.localIdentifier) }
+            }
+            try Task.checkCancellation()
+            visit(album, members)
+        }
+        return filed
     }
 
     private func mediaOptions(shared: Bool = false) -> PHFetchOptions {

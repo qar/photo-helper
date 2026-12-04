@@ -92,18 +92,7 @@ struct LibraryView: View {
     private var archivePage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                HStack {
-                    Label("\(organizer.libraryCount.formatted()) 个图库项目", systemImage: "photo.stack")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    Spacer()
-                    if !typeSize.isAccessibilitySize && !organizer.recent.isEmpty {
-                        HStack(spacing: 2) {
-                            ForEach(organizer.recent.prefix(3), id: \.self) { id in
-                                PhotoTile(id: id, cloud: organizer.allowCloud).frame(width: 36, height: 36)
-                            }
-                        }.clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
-                    }
-                }
+                archiveOverview
                 Divider()
                 scanSection
                 if !organizer.targets.isEmpty {
@@ -116,9 +105,41 @@ struct LibraryView: View {
         .sheet(isPresented: $showTargets) { TargetPicker(organizer: organizer) }
     }
 
+    @ViewBuilder private var archiveOverview: some View {
+        switch organizer.archiveCountState {
+        case .counting:
+            ProgressView("正在统计未归档项目…").frame(maxWidth: .infinity, alignment: .leading)
+        case .unavailable:
+            Button { Task { await organizer.refresh() } } label: {
+                Label("重新统计未归档项目", systemImage: "arrow.clockwise")
+            }
+        case let .ready(counts):
+            let summary = VStack(alignment: .leading, spacing: 4) {
+                Text("\(counts.unfiled, format: .number) 项未归档")
+                    .font(.title.bold()).monospacedDigit().accessibilityAddTraits(.isHeader)
+                Text("已归档 \(counts.filed, format: .number) 项 · 图库共 \(counts.total, format: .number) 项")
+                    .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            }
+            ViewThatFits(in: .horizontal) {
+                if !typeSize.isAccessibilitySize && !organizer.recent.isEmpty {
+                    HStack(spacing: 12) {
+                        summary.fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 0)
+                        HStack(spacing: 2) {
+                            ForEach(organizer.recent.prefix(3), id: \.self) { id in
+                                PhotoTile(id: id, cloud: organizer.allowCloud).frame(width: 32, height: 32)
+                            }
+                        }.clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
+                    }
+                }
+                summary
+            }
+        }
+    }
+
     private var scanSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("未归档项目").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text("归档分析").font(.title2.bold()).accessibilityAddTraits(.isHeader)
             if organizer.targets.isEmpty {
                 Text("尚未加入相册的照片和视频。").font(.subheadline).foregroundStyle(.secondary)
                 Button { showTargets = true } label: {

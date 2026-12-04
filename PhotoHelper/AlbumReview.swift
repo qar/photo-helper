@@ -250,7 +250,7 @@ struct AlbumReview: View {
                 try await organizer.engine.setSkipped(ids, skipped: skip, targets: organizer.targets)
                 lastSkipped = skip ? ids : []
                 queue.selected.subtract(ids)
-                await organizer.refresh()
+                await organizer.refreshSuggestions()
                 loadRevision += 1
             } catch { message = error.localizedDescription }
         }
@@ -261,7 +261,7 @@ struct AlbumReview: View {
             do {
                 try await organizer.engine.discardSuggestions(items)
                 queue.selected.subtract(items.map(\.id))
-                await organizer.refresh()
+                await organizer.refreshSuggestions()
                 loadRevision += 1
             } catch { message = error.localizedDescription }
         }
